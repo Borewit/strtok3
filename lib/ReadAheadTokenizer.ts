@@ -51,7 +51,8 @@ function validateOptions(source: IRandomAccessTokenizer, options?: IReadAheadOpt
 /**
  * Serves small reads and peeks of a random-access tokenizer from a few windows read in one piece,
  * so that parsing many small tokens does not read from the source for each of them.
- * It has its own cursor and reads the source by position only; closing or aborting it closes or aborts the source.
+ * It has its own cursor and reads the source by position only.
+ * The source is borrowed: `close()` leaves it open, `abort()` propagates to it.
  */
 export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
   public readonly fileInfo: IRandomAccessFileInfo;
@@ -63,7 +64,8 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
   private closing = false;
 
   /**
-   * @param source - Tokenizer to read from; `prefetch()` requires that it supports overlapping peeks at explicit positions
+   * @param source - Tokenizer to read from, which the caller closes after this one;
+   * `prefetch()` requires that it supports overlapping peeks at explicit positions
    * @param options - Window and tokenizer options
    */
   public constructor(
@@ -141,19 +143,20 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
     return bytesRead;
   }
 
+  /** Explicit cancellation propagates to the borrowed source and affects its other users. */
   public async abort(): Promise<void> {
-    // Reach the source at once, also from an abort signal; close() closes the source itself
+    // Reach the source at once, also from an abort signal. Closing does not abort the source.
     const sourceAborted = this.closing ? undefined : this.source.abort();
     await super.abort();
     await sourceAborted;
   }
 
+  /** Release the windows once the pending prefetches are done. Never close the borrowed source. */
   protected async closeOnce(): Promise<void> {
     this.closing = true;
-    // The source must not be closed under a read which is still in progress
+    // The caller may close the source from onClose: not under a read which is still in progress
     await Promise.all([...this.pending].map(read => read.done));
     this.windows.length = 0;
-    await this.source.close();
     await super.closeOnce();
   }
 

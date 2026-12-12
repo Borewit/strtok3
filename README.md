@@ -341,7 +341,8 @@ Exported from both `strtok3` and `strtok3/core`.
 import { fromFile, ReadAheadTokenizer } from 'strtok3';
 import * as Token from 'token-types';
 
-const tokenizer = new ReadAheadTokenizer(await fromFile('audio.mp3'));
+const file = await fromFile('audio.mp3');
+const tokenizer = new ReadAheadTokenizer(file);
 try {
   // Start reading the head and the tail of the file in parallel
   tokenizer.prefetch(0, 4096);
@@ -349,7 +350,8 @@ try {
 
   const id = await tokenizer.readToken(Token.UINT32_BE); // Served from the first window
 } finally {
-  await tokenizer.close(); // Also closes the file
+  await tokenizer.close(); // Waits for pending prefetches
+  await file.close();
 }
 ```
 
@@ -362,16 +364,23 @@ new ReadAheadTokenizer(source: IRandomAccessTokenizer, options?: IReadAheadOptio
 | windowSize    | `number`              | Bytes read from the source when a small read is not in a window. Defaults to 16 KiB, capped by `maxBufferSize`.      |
 | maxWindows    | `number`              | Number of windows kept, including prefetched ranges. The least recently used window is dropped first. Defaults to 4. |
 | maxBufferSize | `number`              | As in [`ITokenizerOptions`](#itokenizeroptions-interface); the wrapper does not inherit the limit of its source.     |
-| onClose       | `() => Promise<void>` | As in [`ITokenizerOptions`](#itokenizeroptions-interface), invoked after the source is closed.                       |
+| onClose       | `() => Promise<void>` | As in [`ITokenizerOptions`](#itokenizeroptions-interface), invoked by `close()` after pending prefetches are done.   |
 | abortSignal   | `AbortSignal`         | As in [`ITokenizerOptions`](#itokenizeroptions-interface); aborting also aborts the source.                          |
 
 It is a random-access tokenizer itself, with the `fileInfo` of its source and these differences:
 
 - **Cursor:** it has its own `position` and reads the source by position only; the cursor of the source does not move.
 - **Large reads:** a read or peek of `windowSize` bytes or more, or beyond the advertised size, goes straight from the source into the target and is not kept.
-- **Ownership:** `close()` waits for pending prefetches, closes the source, and then invokes `onClose`. `abort()` aborts the source.
+- **Ownership:** the source is borrowed, as with a [tokenizer view](#createtokenizerview-function). `close()` waits for pending prefetches, releases the windows and invokes `onClose`; it never closes or aborts the source. Close the read-ahead tokenizer before its source. Explicit `abort()`, or the abort signal, propagates to the source and affects its other users.
 - **Snapshot:** bytes in a window are not read again, so a later change of the source may not be seen.
 - **Memory:** at most `maxWindows` windows are kept, each of `windowSize` bytes or the length of a prefetched range.
+
+To close both with one call, close the source from `onClose`:
+
+```js
+const file = await fromFile('audio.mp3');
+const tokenizer = new ReadAheadTokenizer(file, { onClose: () => file.close() });
+```
 
 `prefetch(position, length)` starts reading a range without waiting for it, at most `maxBufferSize` bytes; the part beyond the end of the source is ignored.
 Ranges requested together are read in parallel, which requires a source that supports overlapping peeks at explicit positions: the buffer, blob, and file tokenizers do, [tokenizer views](#createtokenizerview-function) do not.

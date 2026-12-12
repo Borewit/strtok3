@@ -184,7 +184,7 @@ describe('ReadAheadTokenizer', () => {
       await tokenizer.close();
     });
 
-    it('lets close() wait for a prefetch before closing the source', async () => {
+    it('lets close() wait for a prefetch before invoking onClose', async () => {
       const source = fromBuffer(data);
       const events: string[] = [];
       const peekBuffer = source.peekBuffer.bind(source);
@@ -198,14 +198,20 @@ describe('ReadAheadTokenizer', () => {
         events.push('source closed');
         return close();
       };
-      const tokenizer = new ReadAheadTokenizer(source, {
-        onClose: async () => {
-          events.push('onClose');
-        }
-      });
+      // Hand the source over to the read-ahead tokenizer
+      const tokenizer = new ReadAheadTokenizer(source, { onClose: () => source.close() });
       tokenizer.prefetch(0, 64);
       await Promise.all([tokenizer.close(), tokenizer.close()]);
-      assert.deepEqual(events, ['read', 'source closed', 'onClose']);
+      assert.deepEqual(events, ['read', 'source closed']);
+    });
+
+    it('does not start a prefetch once closed', async () => {
+      const source = fromBuffer(data);
+      const tokenizer = new ReadAheadTokenizer(source);
+      await tokenizer.close();
+      const calls = spyOnPeeks(source);
+      tokenizer.prefetch(0, 64);
+      assert.lengthOf(calls, 0);
     });
   });
 
@@ -231,6 +237,10 @@ describe('ReadAheadTokenizer', () => {
       assert.instanceOf(await rejection(tokenizer.peekBuffer(buffer, { position: 2 })), EndOfStreamError);
       assert.strictEqual(await tokenizer.peekBuffer(buffer, { position: 2, mayBeLess: true }), 1);
       assert.strictEqual(buffer[0], 12);
+
+      // Nothing to keep from a read which starts at the physical end
+      assert.strictEqual(await tokenizer.peekBuffer(buffer, { position: 4, mayBeLess: true }), 0);
+      assert.instanceOf(await rejection(tokenizer.peekBuffer(buffer, { position: 4 })), EndOfStreamError);
 
       source.fileInfo.size = 1;
       assert.strictEqual(await tokenizer.readBuffer(buffer, { position: 1 }), 2);
@@ -260,7 +270,7 @@ describe('ReadAheadTokenizer', () => {
       assert.throws(() => new ReadAheadTokenizer(source, { abortSignal: AbortSignal.abort() }), AbortError);
     });
 
-    it('forwards abort() and the abort signal to the source', async () => {
+    it('propagates abort() and the abort signal to the source', async () => {
       for (const useSignal of [false, true]) {
         const source = fromBuffer(data);
         const events: string[] = [];
@@ -278,19 +288,46 @@ describe('ReadAheadTokenizer', () => {
           await tokenizer.abort();
         }
         assert.deepEqual(events, ['abort']);
-        // Closing closes the source, without aborting it again
         await tokenizer.close();
-        assert.deepEqual(events, ['abort', 'close']);
+        assert.deepEqual(events, ['abort']);
       }
     });
 
-    it('closes a file source', async () => {
-      const filePath = fileURLToPath(new URL('resources/test1.dat', import.meta.url));
-      const tokenizer = new ReadAheadTokenizer(await fromFile(filePath));
+    it('leaves the source open and unaborted when closed', async () => {
+      const source = fromBuffer(data);
+      const events: string[] = [];
+      source.abort = async () => {
+        events.push('abort');
+      };
+      source.close = async () => {
+        events.push('close');
+      };
+      const tokenizer = new ReadAheadTokenizer(source);
       await tokenizer.readNumber(Token.UINT8);
       await tokenizer.close();
-      // A read outside the windows reaches the closed file handle
-      assert.instanceOf(await rejection(tokenizer.peekBuffer(new Uint8Array(1), { position: 3 })), Error);
+      assert.deepEqual(events, []);
+    });
+
+    it('leaves a file source usable until the caller closes it', async () => {
+      const filePath = fileURLToPath(new URL('resources/id3v1.mp3', import.meta.url));
+      const file = await fromFile(filePath);
+      const tokenizer = new ReadAheadTokenizer(file);
+      const expected = await tokenizer.readNumber(Token.UINT8);
+      await tokenizer.close();
+      assert.strictEqual(await file.readNumber(Token.UINT8), expected);
+      await file.close();
+      assert.instanceOf(await rejection(file.peekBuffer(new Uint8Array(1))), Error);
+    });
+
+    it('treats a zero-length read as a no-op', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source);
+      assert.strictEqual(await tokenizer.readBuffer(new Uint8Array(0), { position: 10 }), 0);
+      assert.strictEqual(await tokenizer.peekBuffer(new Uint8Array(4), { length: 0 }), 0);
+      assert.strictEqual(tokenizer.position, 10);
+      assert.lengthOf(calls, 0);
+      await tokenizer.close();
     });
   });
 
