@@ -64,6 +64,9 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
   private closing = false;
   // Set once the pending prefetches are done: from then on the source is left alone
   private released = false;
+  private sourceAborted = false;
+  // The base class forgets its signal when close() starts
+  private readonly signal?: AbortSignal;
 
   /**
    * @param source - Tokenizer to read from, which the caller closes after this one;
@@ -77,6 +80,7 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
     // Validate before the base class attaches the abort signal
     super(validateOptions(source, options));
     this.fileInfo = source.fileInfo;
+    this.signal = options?.abortSignal;
     this.windowSize = Math.min(options?.windowSize ?? defaultWindowSize, this.maxBufferSize);
     this.maxWindows = options?.maxWindows ?? defaultMaxWindows;
   }
@@ -150,6 +154,7 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
     // Reach the source at once, also from an abort signal and while close() waits for a prefetch.
     // The cleanup of close() itself does not abort the source.
     const sourceAborted = this.released ? undefined : this.source.abort();
+    this.sourceAborted ||= !this.released;
     await super.abort();
     await sourceAborted;
   }
@@ -157,8 +162,22 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
   /** Release the windows once the pending prefetches are done. Never close the borrowed source. */
   protected async closeOnce(): Promise<void> {
     this.closing = true;
-    // The caller may close the source from onClose: not under a read which is still in progress
-    await Promise.all([...this.pending].map(read => read.done));
+    // close() detached the abort signal, while a pending prefetch may settle only once its source is aborted
+    const onAbort = (): void => {
+      void this.abort().catch(() => {
+        // Signal events cannot propagate cancellation errors; an explicit abort() still rejects.
+      });
+    };
+    if (this.signal?.aborted && !this.sourceAborted) {
+      onAbort();
+    }
+    this.signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      // The caller may close the source from onClose: not under a read which is still in progress
+      await Promise.all([...this.pending].map(read => read.done));
+    } finally {
+      this.signal?.removeEventListener('abort', onAbort);
+    }
     this.windows.length = 0;
     this.released = true;
     await super.closeOnce();
