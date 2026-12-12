@@ -2,13 +2,14 @@ import type { IGetToken, IToken } from '@tokenizer/token';
 import { throwIfAborted } from './AbortSignal.js';
 import { BufferSizeError, getMaxBufferSize } from './BufferSizeError.js';
 import { EndOfStreamError } from './stream/index.js';
-import type { IFileInfo, IReadChunkOptions, ITokenizer, ITokenizerOptions, OnClose } from './types.js';
-
-interface INormalizedReadChunkOptions extends IReadChunkOptions {
-  length: number;
-  position: number;
-  mayBeLess?: boolean;
-}
+import type {
+  IFileInfo,
+  INormalizedReadChunkOptions,
+  IReadChunkOptions,
+  ITokenizer,
+  ITokenizerOptions,
+  OnClose
+} from './types.js';
 
 /**
  * Core tokenizer

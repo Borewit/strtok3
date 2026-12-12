@@ -51,6 +51,13 @@ export interface IReadChunkOptions {
   mayBeLess?: boolean;
 }
 
+/** Read options with defaults applied and validated, as passed to a tokenizer implementation. */
+export interface INormalizedReadChunkOptions extends IReadChunkOptions {
+  length: number;
+  position: number;
+  mayBeLess: boolean;
+}
+
 export interface IRandomAccessTokenizer extends ITokenizer {
   /**
    * Provide access to information of the underlying information stream or file.

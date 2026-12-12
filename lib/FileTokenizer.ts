@@ -1,11 +1,16 @@
 import { constants } from 'node:fs';
 import fs, { type FileHandle } from 'node:fs/promises';
 import { throwIfAborted } from './AbortSignal.js';
-import { AbstractTokenizer } from './AbstractTokenizer.js';
+import { AbstractRandomAccessTokenizer } from './AbstractRandomAccessTokenizer.js';
 import { getMaxBufferSize } from './BufferSizeError.js';
 import { NotRegularFileError } from './NotRegularFileError.js';
 import { EndOfStreamError } from './stream/index.js';
-import type { IRandomAccessFileInfo, IRandomAccessTokenizer, IReadChunkOptions, ITokenizerOptions } from './types.js';
+import type {
+  INormalizedReadChunkOptions,
+  IRandomAccessFileInfo,
+  IReadChunkOptions,
+  ITokenizerOptions
+} from './types.js';
 
 /** Options for creating a tokenizer from a file path. */
 export interface IFromFileOptions extends ITokenizerOptions {
@@ -24,7 +29,7 @@ interface IFileTokenizerOptions extends ITokenizerOptions {
   fileInfo: IRandomAccessFileInfo;
 }
 
-export class FileTokenizer extends AbstractTokenizer implements IRandomAccessTokenizer {
+export class FileTokenizer extends AbstractRandomAccessTokenizer {
   public fileInfo: IRandomAccessFileInfo;
 
   /**
@@ -67,20 +72,15 @@ export class FileTokenizer extends AbstractTokenizer implements IRandomAccessTok
    * @param options - Read behaviour options
    * @returns Promise number of bytes read
    */
-  public async readBuffer(uint8Array: Uint8Array, options?: IReadChunkOptions): Promise<number> {
+  public override async readBuffer(uint8Array: Uint8Array, options?: IReadChunkOptions): Promise<number> {
+    // Unlike the shared implementation, the cursor follows each physical read, also when a later one fails.
     const normOptions = this.normalizeOptions(uint8Array, options);
     this.position = normOptions.position;
     return this.readBufferAt(uint8Array, normOptions, true);
   }
 
-  /**
-   * Peek buffer from file
-   * @param uint8Array - Uint8Array (or Buffer) to write data to
-   * @param options - Read behaviour options
-   * @returns Promise number of bytes read
-   */
-  public async peekBuffer(uint8Array: Uint8Array, options?: IReadChunkOptions): Promise<number> {
-    return this.readBufferAt(uint8Array, this.normalizeOptions(uint8Array, options), false);
+  protected readAt(target: Uint8Array, options: INormalizedReadChunkOptions): Promise<number> {
+    return this.readBufferAt(target, options, false);
   }
 
   /**
@@ -90,7 +90,7 @@ export class FileTokenizer extends AbstractTokenizer implements IRandomAccessTok
    */
   private async readBufferAt(
     uint8Array: Uint8Array,
-    options: IReadChunkOptions & { length: number; position: number },
+    options: INormalizedReadChunkOptions,
     advancePosition: boolean
   ): Promise<number> {
     let bytesRead = 0;
@@ -118,14 +118,5 @@ export class FileTokenizer extends AbstractTokenizer implements IRandomAccessTok
   protected async closeOnce(): Promise<void> {
     await this.fileHandle.close();
     await super.closeOnce();
-  }
-
-  setPosition(position: number): void {
-    this.validateLength(position, 'position');
-    this.position = position;
-  }
-
-  supportsRandomAccess(): boolean {
-    return true;
   }
 }

@@ -660,6 +660,44 @@ non-negative safe integer; invalid positions throw `RangeError` without changing
 the cursor. Seeking past EOF is allowed. At or past EOF, `ignore()` returns zero
 without moving the cursor backward, subject to safe end-position arithmetic.
 
+#### `AbstractRandomAccessTokenizer` class
+
+Base class for a tokenizer over your own random-access source, exported from both `strtok3` and `strtok3/core`.
+The buffer, blob, and file tokenizers extend it.
+An implementation provides `fileInfo` with the size of the source, and `readAt()`, which copies bytes from a position;
+the cursor, `setPosition()`, option validation and the token methods are inherited.
+
+```ts
+import {
+  AbstractRandomAccessTokenizer,
+  EndOfStreamError,
+  type INormalizedReadChunkOptions,
+  type IRandomAccessFileInfo
+} from 'strtok3';
+
+class MemoryTokenizer extends AbstractRandomAccessTokenizer {
+  public fileInfo: IRandomAccessFileInfo;
+
+  constructor(private data: Uint8Array) {
+    super();
+    this.fileInfo = { size: data.length };
+  }
+
+  protected async readAt(target: Uint8Array, options: INormalizedReadChunkOptions): Promise<number> {
+    const available = Math.max(0, Math.min(this.data.length - options.position, options.length));
+    if (!options.mayBeLess && available < options.length) {
+      throw new EndOfStreamError();
+    }
+    target.set(this.data.subarray(options.position, options.position + available));
+    return available;
+  }
+}
+```
+
+`readAt()` receives validated options and must not use or change `tokenizer.position`.
+It returns `options.length`, or with `mayBeLess` the number of bytes available before EOF, and rejects with `EndOfStreamError` otherwise.
+`readBuffer()` moves the cursor after `readAt()` resolves; the file tokenizer overrides that to follow each physical read.
+
 #### `Tokenizer` attributes
 
 - `fileInfo`
