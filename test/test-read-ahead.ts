@@ -265,9 +265,44 @@ describe('ReadAheadTokenizer', () => {
       for (const options of [{ windowSize: 0 }, { windowSize: 1.5 }, { maxWindows: 0 }, { maxWindows: -1 }]) {
         assert.throws(() => new ReadAheadTokenizer(source, options), RangeError);
       }
-      const stream = fromStream(Readable.from([data]));
-      assert.throws(() => new ReadAheadTokenizer(stream as unknown as IRandomAccessTokenizer), TypeError);
       assert.throws(() => new ReadAheadTokenizer(source, { abortSignal: AbortSignal.abort() }), AbortError);
+    });
+
+    it('rejects a stream tokenizer', async () => {
+      const stream = await fromStream(Readable.from([data]), { fileInfo: { size: data.length } });
+      try {
+        assert.throws(
+          () => new ReadAheadTokenizer(stream as unknown as IRandomAccessTokenizer),
+          TypeError,
+          'Read-ahead requires a random-access tokenizer'
+        );
+      } finally {
+        await stream.close();
+      }
+    });
+
+    it('lets abort() reach the source while close() waits for a prefetch', async () => {
+      const source = fromBuffer(data);
+      let aborts = 0;
+      let release: () => void = () => undefined;
+      // A read which settles only when the source is aborted
+      source.peekBuffer = () =>
+        new Promise<number>((_, reject) => {
+          release = () => reject(new AbortError());
+        });
+      source.abort = async () => {
+        aborts++;
+        release();
+      };
+      const tokenizer = new ReadAheadTokenizer(source);
+      tokenizer.prefetch(0, 64);
+      const closed = tokenizer.close();
+      await tokenizer.abort();
+      await closed;
+      assert.strictEqual(aborts, 1);
+      // Once closed, the source is left alone
+      await tokenizer.abort();
+      assert.strictEqual(aborts, 1);
     });
 
     it('propagates abort() and the abort signal to the source', async () => {
@@ -338,7 +373,8 @@ describe('ReadAheadTokenizer', () => {
   })) {
     it(`returns the same bytes as its ${name} source`, async () => {
       const reference = await factory();
-      const tokenizer = new ReadAheadTokenizer(await factory(), { windowSize: 48, maxWindows: 2 });
+      const source = await factory();
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 48, maxWindows: 2 });
       const size = reference.fileInfo.size;
       tokenizer.prefetch(0, 48);
       tokenizer.prefetch(Math.max(0, size - 128), 128);
@@ -364,6 +400,7 @@ describe('ReadAheadTokenizer', () => {
         }
       } finally {
         await tokenizer.close();
+        await source.close();
         await reference.close();
       }
     });
