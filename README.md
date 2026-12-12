@@ -463,6 +463,29 @@ file stat snapshots do not guarantee physical availability. `maxBufferSize` boun
 internal allocations/lookahead, not the length of a caller-provided read buffer;
 partial mode does not bypass that limit.
 
+##### Overlapping operations
+
+Use a tokenizer sequentially: wait for one operation to settle before starting the next.
+Operations share the cursor, the numeric scratch buffer and, for streams, the retained lookahead.
+
+One exception applies to the buffer, blob, and file tokenizers:
+`peekBuffer()` and `peekToken()` calls with an explicit position may overlap each other.
+Each resolves or rejects for its own range, independent of the cursor and of the other peeks, which allows reading separate parts of a file in parallel:
+
+```ts
+const head = new Uint8Array(4096);
+const tail = new Uint8Array(128);
+const size = tokenizer.fileInfo.size;
+
+await Promise.all([
+  tokenizer.peekBuffer(head, { position: 0, mayBeLess: true }),
+  tokenizer.peekBuffer(tail, { position: Math.max(0, size - tail.length), mayBeLess: true })
+]);
+```
+
+Do not start a read, `ignore()`, `peekNumber()` or a peek without a position while another operation is pending.
+Other implementations of `IRandomAccessTokenizer` need not support overlapping peeks: [tokenizer views](#createtokenizerview-function) reject them.
+
 #### `readBuffer` function
 
 Read data from the _tokenizer_ into provided "buffer" (`Uint8Array`).

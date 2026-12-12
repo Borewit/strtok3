@@ -74,6 +74,9 @@ export interface IRandomAccessTokenizer extends ITokenizer {
 /**
  * The tokenizer allows us to read or peek from the tokenizer-stream.
  * The tokenizer-stream is an abstraction of a stream, file or Buffer.
+ * Operations are sequential: wait for one to settle before starting the next.
+ * Only the buffer, blob and file tokenizers allow `peekBuffer()` and `peekToken()` calls
+ * with an explicit position to overlap each other.
  */
 export interface ITokenizer {
   /**
