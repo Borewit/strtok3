@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [18.x, 20.6.0, 20.x, 22.x, 24.x, 26.x]
+        node-version: [22.x, 24.x, 26.x]
 
     steps:
       - name: "Checkout the repository"
@@ -78,9 +78,38 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      # Run the compiled build without Yarn, TypeScript or tsx on older runtimes.
+      # Run the compiled build without Yarn or TypeScript on the runtime under test.
       - name: Test with Node.js ${{ matrix.node-version }}
-        run: node node_modules/mocha/bin/mocha.js --no-config 'test/*.js'
+        run: node node_modules/vitest/vitest.mjs run
+
+  runtime-nodejs:
+    # Vitest does not run on these supported runtimes: check the compiled package without a test runner.
+    name: "Runtime check with Node.js ${{ matrix.node-version }}"
+    runs-on: ubuntu-latest
+    needs: build
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [18.x, 20.6.0, 20.x]
+
+    steps:
+      - name: "Checkout the repository"
+        uses: actions/checkout@v7
+
+      - name: Download build
+        uses: actions/download-artifact@v8
+        with:
+          name: build
+
+      - name: Setup runtime Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      # The package has no runtime dependency which needs to be installed for this check.
+      - name: Runtime check with Node.js ${{ matrix.node-version }}
+        run: node test/runtime-smoke.mjs
 
   coverage:
     name: "Coverage with Node.js 24"
@@ -105,8 +134,9 @@ jobs:
         with:
           name: build
 
+      # The build has source maps: coverage is reported for the TypeScript sources.
       - name: Test with coverage
-        run: node node_modules/c8/bin/c8.js node node_modules/mocha/bin/mocha.js --no-config 'test/*.js'
+        run: node node_modules/vitest/vitest.mjs run --coverage
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
@@ -124,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        bun-version: ["1.2.x", "1.3.x", "1.4.x"]
+        bun-version: ["1.3.x", "1.4.x"]
 
     steps:
       - name: "Checkout the repository"
@@ -152,4 +182,32 @@ jobs:
           name: build
 
       - name: Unit tests with Bun ${{ matrix.bun-version }}
-        run: bun run node_modules/mocha/bin/mocha.js --no-config 'test/*.js'
+        run: bun run --bun test
+
+  runtime-bun:
+    # Vitest does not start on Bun 1.2: check the compiled package without a test runner.
+    name: "Runtime check with Bun ${{ matrix.bun-version }}"
+    runs-on: ubuntu-latest
+    needs: build
+
+    strategy:
+      fail-fast: false
+      matrix:
+        bun-version: ["1.2.x"]
+
+    steps:
+      - name: "Checkout the repository"
+        uses: actions/checkout@v7
+
+      - name: Setup Bun ${{ matrix.bun-version }}
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ matrix.bun-version }}
+
+      - name: Download build
+        uses: actions/download-artifact@v8
+        with:
+          name: build
+
+      - name: Runtime check with Bun ${{ matrix.bun-version }}
+        run: bun test/runtime-smoke.mjs

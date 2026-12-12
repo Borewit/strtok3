@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { assert } from 'chai';
 import * as Token from 'token-types';
+import { afterAll, afterEach, assert, beforeAll, beforeEach, describe, it } from 'vitest';
 import { EndOfStreamError, fromBlob, fromBuffer, fromFile, type IRandomAccessTokenizer } from '../lib/index.js';
 
 describe('Overlapping peeks at explicit positions', () => {
@@ -10,13 +10,13 @@ describe('Overlapping peeks at explicit positions', () => {
   let directory: string;
   let filePath: string;
 
-  before(async () => {
+  beforeAll(async () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'strtok3-overlapping-peeks-'));
     filePath = path.join(directory, 'data.bin');
     await fs.writeFile(filePath, data);
   });
 
-  after(async () => {
+  afterAll(async () => {
     await fs.rm(directory, { recursive: true, force: true });
   });
 

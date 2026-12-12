@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { assert } from 'chai';
+import { assert, describe, it } from 'vitest';
 import { isRandomAccessTokenizer as coreGuard, fromStream } from '../lib/core.js';
 import { fromBlob, fromBuffer, fromFile, type ITokenizer, isRandomAccessTokenizer } from '../lib/index.js';
 

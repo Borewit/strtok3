@@ -11,7 +11,7 @@
     "url": "https://github.com/sponsors/Borewit"
   },
   "scripts": {
-    "clean": "del-cli 'lib/**/*.js' 'lib/**/*.js.map' 'lib/**/*.d.ts' 'test/**/*.js' 'test/**/*.js.map'",
+    "clean": "del-cli 'lib/**/*.js' 'lib/**/*.js.map' 'lib/**/*.d.ts' 'test/**/*.js' 'test/**/*.js.map' coverage",
     "compile-src": "tsc -p lib  --sourceMap false",
     "compile-src:dev": "tsc -p lib --sourceMap --inlineSources",
     "compile-test": "tsc -p test",
@@ -22,11 +22,11 @@
     "lint:ts": "yarn run lint",
     "lint": "biome check",
     "fix": "biome check --write",
-    "test": "mocha",
+    "test": "vitest run",
     "test:types": "tsc -p test/types && tsc -p test/types/tsconfig.browser.json",
     "bun:test": "bun run --bun test",
-    "test-coverage": "c8 yarn run test",
-    "start": "yarn run compile && yarn run lint && yarn run cover-test",
+    "test-coverage": "vitest run --coverage",
+    "start": "yarn run compile && yarn run lint && yarn run test-coverage",
     "update:biome": "yarn add -D --exact @biomejs/biome && npx @biomejs/biome migrate --write",
     "lint:ts:fix": "yarn run fix",
     "deps:refresh": "yarn up -R '**' && yarn dedupe"
@@ -60,21 +60,16 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@types/chai": "^5.2.3",
-    "@types/chai-as-promised": "^8.0.2",
     "@types/debug": "^4.1.13",
-    "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.5",
-    "c8": "^12.0.0",
-    "chai": "^6.3.0",
-    "chai-as-promised": "^8.0.2",
+    "@vitest/coverage-v8": "5.1.2",
     "del-cli": "^8.0.1",
-    "mocha": "^11.8.0",
     "node-readable-to-web-readable-stream": "^0.4.2",
     "token-types": "^6.2.0",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "uint8array-extras": "^1.6.0"
+    "uint8array-extras": "^1.6.0",
+    "vite": "^8.0.0",
+    "vitest": "5.1.2"
   },
   "keywords": [
     "tokenizer",

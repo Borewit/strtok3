@@ -1,5 +1,5 @@
-import { assert } from 'chai';
 import * as Token from 'token-types';
+import { assert, describe, it } from 'vitest';
 import { BufferSizeError, fromBuffer, type IToken, TokenWriter } from '../lib/index.js';
 
 describe('TokenWriter', () => {

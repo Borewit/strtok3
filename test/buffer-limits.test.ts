@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { assert, expect, use } from 'chai';
-import chaiAsPromised from 'chai-as-promised';
 import * as Token from 'token-types';
+import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
 import { BufferSizeError as CoreBufferSizeError } from '../lib/core.js';
 import {
   BufferSizeError,
@@ -19,8 +18,7 @@ import {
 } from '../lib/index.js';
 import { ReadStreamTokenizer } from '../lib/ReadStreamTokenizer.js';
 import type { IStreamReader } from '../lib/stream/index.js';
-
-use(chaiAsPromised);
+import { errorLike } from './util.js';
 
 const payload = Uint8Array.from({ length: 256 }, (_, index) => index);
 let directory: string;
@@ -64,13 +62,13 @@ const factories: { name: string; make: (options?: ITokenizerOptions) => ITokeniz
 ];
 
 describe('Maximum dynamically sized buffers', () => {
-  before(async () => {
+  beforeAll(async () => {
     directory = await mkdtemp(path.join(tmpdir(), 'strtok3-buffer-limit-'));
     filePath = path.join(directory, 'sample.bin');
     await writeFile(filePath, payload);
   });
 
-  after(async () => {
+  afterAll(async () => {
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -121,7 +119,7 @@ describe('Maximum dynamically sized buffers', () => {
             tokenizer.readBuffer = async () => assert.fail('must reject before allocation and reading');
             tokenizer.peekBuffer = async () => assert.fail('must reject before allocation and peeking');
             try {
-              await expect(tokenizer[method](new Token.Uint8ArrayType(64 * 1024 * 1024 + 1))).to.be.rejectedWith(
+              await expect(tokenizer[method](new Token.Uint8ArrayType(64 * 1024 * 1024 + 1))).rejects.toThrow(
                 EndOfStreamError
               );
               assert.strictEqual(tokenizer.position, 0);
@@ -134,9 +132,8 @@ describe('Maximum dynamically sized buffers', () => {
         it(`${method} honors a configured cap, accepts its boundary, and leaves rejected input unread`, async () => {
           const tokenizer = await factory.make({ maxBufferSize: 16 });
           try {
-            await expect(tokenizer[method](new Token.Uint8ArrayType(17))).to.be.rejectedWith(
-              BufferSizeError,
-              'maxBufferSize 16'
+            await expect(tokenizer[method](new Token.Uint8ArrayType(17))).rejects.toSatisfy(
+              errorLike(BufferSizeError, 'maxBufferSize 16')
             );
             assert.strictEqual(tokenizer.position, 0);
             assert.deepEqual(await tokenizer[method](new Token.Uint8ArrayType(16)), payload.subarray(0, 16));
@@ -151,7 +148,7 @@ describe('Maximum dynamically sized buffers', () => {
           tokenizer.readBuffer = async () => assert.fail('must reject before allocation and reading');
           tokenizer.peekBuffer = async () => assert.fail('must reject before allocation and peeking');
           try {
-            await expect(tokenizer[method](new Token.Uint8ArrayType(257))).to.be.rejectedWith(EndOfStreamError);
+            await expect(tokenizer[method](new Token.Uint8ArrayType(257))).rejects.toThrow(EndOfStreamError);
           } finally {
             await tokenizer.close();
           }
@@ -211,7 +208,7 @@ describe('Maximum dynamically sized buffers', () => {
           const tokenizer = await factory.make({ maxBufferSize: 512, fileInfo: { size: 512 } });
           const token = { len: payload.length + 1, get: () => assert.fail('must not decode partial input') };
           try {
-            await expect(tokenizer[method](token)).to.be.rejectedWith(EndOfStreamError);
+            await expect(tokenizer[method](token)).rejects.toThrow(EndOfStreamError);
             const streamRead = method === 'readToken' && !tokenizer.supportsRandomAccess();
             assert.strictEqual(tokenizer.position, streamRead ? payload.length : 0);
             if (method === 'peekToken') {
@@ -228,8 +225,8 @@ describe('Maximum dynamically sized buffers', () => {
         try {
           assert.deepEqual(await tokenizer.readToken(new Token.Uint8ArrayType(8)), payload.subarray(0, 8));
           assert.deepEqual(await tokenizer.peekToken(new Token.Uint8ArrayType(8)), payload.subarray(8, 16));
-          await expect(tokenizer.readToken(new Token.Uint8ArrayType(17))).to.be.rejectedWith(BufferSizeError);
-          await expect(tokenizer.peekToken(new Token.Uint8ArrayType(17))).to.be.rejectedWith(BufferSizeError);
+          await expect(tokenizer.readToken(new Token.Uint8ArrayType(17))).rejects.toThrow(BufferSizeError);
+          await expect(tokenizer.peekToken(new Token.Uint8ArrayType(17))).rejects.toThrow(BufferSizeError);
           assert.strictEqual(tokenizer.position, 8);
           assert.deepEqual(await tokenizer.readToken(new Token.Uint8ArrayType(16)), payload.subarray(8, 24));
         } finally {
@@ -274,9 +271,8 @@ describe('Maximum dynamically sized buffers', () => {
     for (const method of ['readToken', 'peekToken'] as const) {
       it(`${method} rejects invalid token length ${length}`, async () => {
         const tokenizer = fromBuffer(payload);
-        await expect(tokenizer[method](new Token.Uint8ArrayType(length))).to.be.rejectedWith(
-          RangeError,
-          'non-negative safe integer'
+        await expect(tokenizer[method](new Token.Uint8ArrayType(length))).rejects.toSatisfy(
+          errorLike(RangeError, 'non-negative safe integer')
         );
         assert.strictEqual(tokenizer.position, 0);
       });
@@ -300,9 +296,8 @@ describe('Maximum dynamically sized buffers', () => {
   });
 
   it('rejects invalid fromFile options before opening the file', async () => {
-    await expect(fromFile(path.join(directory, 'missing.bin'), { maxBufferSize: 0 })).to.be.rejectedWith(
-      RangeError,
-      'maxBufferSize must be a positive safe integer or Infinity'
+    await expect(fromFile(path.join(directory, 'missing.bin'), { maxBufferSize: 0 })).rejects.toSatisfy(
+      errorLike(RangeError, 'maxBufferSize must be a positive safe integer or Infinity')
     );
   });
 
@@ -325,7 +320,7 @@ describe('Maximum dynamically sized buffers', () => {
 
   it('checks known remaining bytes at an explicit token position', async () => {
     const tokenizer = fromBuffer(payload, { maxBufferSize: 256 });
-    await expect(tokenizer.readToken(new Token.Uint8ArrayType(16), 241)).to.be.rejectedWith(EndOfStreamError);
+    await expect(tokenizer.readToken(new Token.Uint8ArrayType(16), 241)).rejects.toThrow(EndOfStreamError);
     assert.strictEqual(tokenizer.position, 0);
     assert.deepEqual(await tokenizer.peekToken(new Token.Uint8ArrayType(16), 240), payload.subarray(240));
     assert.strictEqual(await tokenizer.peekToken(Token.UINT8, null), 0);
@@ -334,7 +329,7 @@ describe('Maximum dynamically sized buffers', () => {
   it('rejects invalid read options without modifying the input position', async () => {
     const tokenizer = fromBuffer(payload);
     for (const options of [{ length: -1 }, { length: 1.5 }, { length: 9 }, { position: Number.MAX_SAFE_INTEGER }]) {
-      await expect(tokenizer.readBuffer(new Uint8Array(8), options)).to.be.rejectedWith(RangeError);
+      await expect(tokenizer.readBuffer(new Uint8Array(8), options)).rejects.toThrow(RangeError);
       assert.strictEqual(tokenizer.position, 0);
     }
   });
@@ -365,7 +360,7 @@ describe('Maximum dynamically sized buffers', () => {
         return 2;
       };
       try {
-        await expect(tokenizer[method](token)).to.be.rejectedWith(EndOfStreamError);
+        await expect(tokenizer[method](token)).rejects.toThrow(EndOfStreamError);
       } finally {
         await tokenizer.close();
       }
@@ -416,12 +411,11 @@ describe('Maximum dynamically sized buffers', () => {
     };
     const tokenizer = new ReadStreamTokenizer(reader, { maxBufferSize: 16 });
     for (const mayBeLess of [false, true]) {
-      await expect(tokenizer.peekBuffer(new Uint8Array(1), { position: 16, mayBeLess })).to.be.rejectedWith(
-        BufferSizeError,
-        'Requested buffer size 17'
+      await expect(tokenizer.peekBuffer(new Uint8Array(1), { position: 16, mayBeLess })).rejects.toSatisfy(
+        errorLike(BufferSizeError, 'Requested buffer size 17')
       );
     }
-    await expect(tokenizer.peekToken(Token.UINT8, 2 ** 32)).to.be.rejectedWith(BufferSizeError);
+    await expect(tokenizer.peekToken(Token.UINT8, 2 ** 32)).rejects.toThrow(BufferSizeError);
     assert.strictEqual(tokenizer.position, 0);
   });
 
@@ -429,9 +423,8 @@ describe('Maximum dynamically sized buffers', () => {
     const tokenizer = await fromStream(Readable.from(fragments(payload), { objectMode: false }), { maxBufferSize: 16 });
     tokenizer.peekBuffer = async () => assert.fail('lookahead must be rejected before allocating the token buffer');
     try {
-      await expect(tokenizer.peekToken(new Token.Uint8ArrayType(16), 1)).to.be.rejectedWith(
-        BufferSizeError,
-        'Requested buffer size 17'
+      await expect(tokenizer.peekToken(new Token.Uint8ArrayType(16), 1)).rejects.toSatisfy(
+        errorLike(BufferSizeError, 'Requested buffer size 17')
       );
     } finally {
       await tokenizer.close();
@@ -442,7 +435,7 @@ describe('Maximum dynamically sized buffers', () => {
     const tokenizer = await fromStream(Readable.from(fragments(payload), { objectMode: false }), { maxBufferSize: 16 });
     try {
       assert.strictEqual(await tokenizer.peekToken(Token.UINT8, 15), 15);
-      await expect(tokenizer.peekToken(Token.UINT8, 16)).to.be.rejectedWith(BufferSizeError);
+      await expect(tokenizer.peekToken(Token.UINT8, 16)).rejects.toThrow(BufferSizeError);
       assert.deepEqual(await tokenizer.readToken(new Token.Uint8ArrayType(16)), payload.subarray(0, 16));
       assert.strictEqual(await tokenizer.peekToken(Token.UINT8, 31), 31);
       assert.strictEqual(tokenizer.position, 16);

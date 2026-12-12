@@ -8,11 +8,9 @@ import process from 'node:process';
 import { PassThrough, Readable } from 'node:stream';
 import { setImmediate as waitForImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { assert, expect, use } from 'chai';
-import chaiAsPromised from 'chai-as-promised';
-import mocha from 'mocha';
 import * as Token from 'token-types';
 import { stringToUint8Array } from 'uint8array-extras';
+import { assert, describe, expect, it } from 'vitest';
 import { fromStream as coreFromStream } from '../lib/core.js';
 import {
   AbortError,
@@ -25,15 +23,18 @@ import {
   type ITokenizer
 } from '../lib/index.js';
 import { EndOfStreamError, type IStreamReader, makeWebStreamReader, StreamReader } from '../lib/stream/index.js';
-import { DelayedStream, makeByteReadableStreamFromFile, SourceStream, stringToReadableStream } from './util.js';
-
-use(chaiAsPromised);
+import {
+  DelayedStream,
+  errorLike,
+  makeByteReadableStreamFromFile,
+  SourceStream,
+  stringToReadableStream
+} from './util.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const { describe, it } = mocha;
-
 const [nodeMajorVersion] = process.versions.node.split('.').map(Number);
+const isBun = Boolean(process.versions.bun);
 
 interface ITokenizerTest {
   name: string;
@@ -202,7 +203,7 @@ describe('Matrix tests', () => {
               const tokenizer = await getTokenizerWithData('abc', tokenizerType);
               const prechecksEof = tokenizerType.name === 'fromBuffer()' || tokenizerType.name === 'fromBlob()';
               try {
-                await expect(tokenizer[method](target.subarray(1, 5))).to.be.rejectedWith(EndOfStreamError);
+                await expect(tokenizer[method](target.subarray(1, 5))).rejects.toThrow(EndOfStreamError);
                 assert.deepEqual(
                   target,
                   prechecksEof ? new Uint8Array(6).fill(0xee) : Uint8Array.of(0xee, 97, 98, 99, 0xee, 0xee)
@@ -223,7 +224,7 @@ describe('Matrix tests', () => {
                 const target = new Uint8Array(5).fill(0xee);
                 const tokenizer = await getTokenizerWithData('abc', tokenizerType);
                 try {
-                  await expect(tokenizer.peekBuffer(target.subarray(1, 4), { position: 1 })).to.be.rejectedWith(
+                  await expect(tokenizer.peekBuffer(target.subarray(1, 4), { position: 1 })).rejects.toThrow(
                     EndOfStreamError
                   );
                   assert.strictEqual(tokenizer.position, 0);
@@ -262,7 +263,7 @@ describe('Matrix tests', () => {
           try {
             await expect(
               tokenizer.peekToken({ len: 3, get: () => assert.fail('must not decode partial input') }, undefined, true)
-            ).to.be.rejectedWith(EndOfStreamError);
+            ).rejects.toThrow(EndOfStreamError);
             assert.strictEqual(tokenizer.position, 0);
             assert.strictEqual(await tokenizer.readNumber(Token.UINT8), 97);
           } finally {
@@ -370,7 +371,7 @@ describe('Matrix tests', () => {
               it(`reports EOF for truncated ${name} in ${method}`, async () => {
                 const tokenizer = await getTokenizerWithData('\x00'.repeat(token.len - 1), tokenizerType);
                 try {
-                  await expect(tokenizer[method](token)).to.be.rejectedWith(EndOfStreamError);
+                  await expect(tokenizer[method](token)).rejects.toThrow(EndOfStreamError);
                   if (method === 'peekNumber') {
                     assert.strictEqual(tokenizer.position, 0);
                     assert.strictEqual(await tokenizer.readNumber(Token.UINT8), 0);
@@ -676,9 +677,7 @@ describe('Matrix tests', () => {
           });
         });
 
-        it('Transparency', async function () {
-          this.timeout(5000);
-
+        it('Transparency', { timeout: 5000 }, async () => {
           const size = 10 * 1024;
           const buf = new Uint8Array(size);
 
@@ -882,7 +881,9 @@ describe('Matrix tests', () => {
         it('should reject negative ignore length', async () => {
           const tokenizer = await tokenizerType.loadTokenizer('test1.dat');
           try {
-            await expect(tokenizer.ignore(-1)).to.be.rejectedWith(RangeError, 'ignore length must be ≥ 0 bytes');
+            await expect(tokenizer.ignore(-1)).rejects.toSatisfy(
+              errorLike(RangeError, 'ignore length must be ≥ 0 bytes')
+            );
             assert.strictEqual(tokenizer.position, 0, 'position should remain unchanged');
           } finally {
             await tokenizer.close();
@@ -1020,41 +1021,35 @@ describe('Matrix tests', () => {
               }
             });
 
-            it('abort async operation using `abort()`', async function () {
-              if (process.versions.bun) {
-                this.skip(); // Fails with Bun 1.2
-              }
+            it.skipIf(isBun)('abort async operation using `abort()`', async () => {
+              // Fails with Bun 1.2
               const fileReadStream = await getTokenizerWithData('123', tokenizerType, 500);
               try {
                 const promise = fileReadStream.readToken(new Token.StringType(3, 'utf-8'), 0);
                 await fileReadStream.abort();
-                await expect(promise).to.be.rejectedWith(Error);
+                await expect(promise).rejects.toThrow(Error);
               } finally {
                 await fileReadStream.close();
               }
             });
 
-            it('abort async operation using `close()`', async function () {
-              if (process.versions.bun) {
-                this.skip(); // Fails with Bun 1.2
-              }
+            it.skipIf(isBun)('abort async operation using `close()`', async () => {
+              // Fails with Bun 1.2
               const fileReadStream = await getTokenizerWithData('123', tokenizerType, 500);
               const promise = fileReadStream.readToken(new Token.StringType(3, 'utf-8'), 0);
               await fileReadStream.close();
-              await expect(promise).to.be.rejectedWith(Error);
+              await expect(promise).rejects.toThrow(Error);
             });
 
-            it('abort async operation using `AbortController`', async function () {
-              if (process.versions.bun) {
-                this.skip(); // Fails with Bun 1.2
-              }
+            it.skipIf(isBun)('abort async operation using `AbortController`', async () => {
+              // Fails with Bun 1.2
 
               const abortController = new AbortController();
               const fileReadStream = await getTokenizerWithData('123', tokenizerType, 500, abortController.signal);
               try {
                 const promise = fileReadStream.readToken(new Token.StringType(3, 'utf-8'), 0);
                 abortController.abort();
-                await expect(promise).to.be.rejectedWith(Error);
+                await expect(promise).rejects.toThrow(Error);
               } finally {
                 await fileReadStream.close();
               }
@@ -1236,7 +1231,7 @@ describe('Matrix tests', () => {
               tokenizer.setPosition(Number.MAX_SAFE_INTEGER);
               assert.strictEqual(await tokenizer.ignore(0), 0);
               assert.strictEqual(tokenizer.position, Number.MAX_SAFE_INTEGER);
-              await expect(tokenizer.ignore(1)).to.be.rejectedWith(RangeError, 'end position');
+              await expect(tokenizer.ignore(1)).rejects.toSatisfy(errorLike(RangeError, 'end position'));
               assert.strictEqual(tokenizer.position, Number.MAX_SAFE_INTEGER);
               tokenizer.setPosition(0);
               assert.strictEqual(await tokenizer.ignore(1), 0);
@@ -1501,7 +1496,7 @@ describe('fromStream with mayBeLess flag', () => {
                 assert.strictEqual(await reader.peek(target, true), 3);
                 assert.strictEqual(await reader.read(target, false), 3);
                 assert.deepEqual(target, Uint8Array.of(97, 98, 99, 0xee));
-                await expect(reader.read(target, false)).to.be.rejectedWith(EndOfStreamError);
+                await expect(reader.read(target, false)).rejects.toThrow(EndOfStreamError);
               } finally {
                 await reader.close();
               }
@@ -1527,15 +1522,13 @@ describe('fromStream with mayBeLess flag', () => {
               assert.strictEqual(await promise, 3);
             });
 
-            it('abort async operation', async function () {
-              if (process.versions.bun) {
-                this.skip(); // https://github.com/oven-sh/bun/issues/17008
-              }
+            it.skipIf(isBun)('abort async operation', async () => {
+              // https://github.com/oven-sh/bun/issues/17008
               const fileReadStream = factory.fromString('123', 500);
               const res = new Uint8Array(3);
               const promise = fileReadStream.read(res.subarray(0, 3));
               await fileReadStream.abort();
-              await expect(promise).to.be.rejectedWith(Error);
+              await expect(promise).rejects.toThrow(Error);
             });
           });
         });
