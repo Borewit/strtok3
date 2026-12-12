@@ -8,6 +8,7 @@ import { type AnyWebByteStream, makeWebStreamReader, StreamReader } from './stre
 import type { ITokenizerOptions } from './types.js';
 
 export type { IGetToken, IToken } from '@tokenizer/token';
+export { AbstractRandomAccessTokenizer } from './AbstractRandomAccessTokenizer.js';
 export { AbstractTokenizer } from './AbstractTokenizer.js';
 export { BufferSizeError } from './BufferSizeError.js';
 export { isRandomAccessTokenizer } from './isRandomAccessTokenizer.js';
@@ -17,6 +18,7 @@ export { createTokenizerView } from './TokenizerView.js';
 export { type ITokenWriterOptions, TokenWriter } from './TokenWriter.js';
 export type {
   IFileInfo,
+  INormalizedReadChunkOptions,
   IRandomAccessFileInfo,
   IRandomAccessTokenizer,
   IRandomAccessTokenizerView,
