@@ -47,10 +47,11 @@ For TypeScript CommonJS backward compatibility, you can use [load-esm](https://g
 
 Use Node.js 24 LTS to build the project and install development dependencies.
 This build requirement is separate from the Node.js ≥ 18 runtime requirement in `package.json`.
-CI builds once with Node.js 24, then runs the compiled JavaScript unit tests across the Node.js compatibility matrix and Bun 1.2.x, 1.3.x, and 1.4.x.
+CI builds once with Node.js 24, then runs the compiled JavaScript unit tests with [Vitest](https://vitest.dev/) on Node.js 22, 24 and 26, and on Bun 1.3.x and 1.4.x.
+Vitest does not run on Node.js 18, Node.js 20 and Bun 1.2.x: there CI runs a runtime check of the compiled package, `test/runtime-smoke.mjs`, which needs no test runner.
 Coverage is collected in a separate Node.js 24 job and uploaded to Codecov.
 
-For local development, running the TypeScript tests with `tsx` requires Node.js 18.19+ (18.x) or Node.js ≥ 20.6.0.
+For local development, running the tests requires Node.js ≥ 22.12: `yarn build`, then `yarn test`.
 
 ## Support the Project
 

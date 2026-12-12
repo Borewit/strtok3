@@ -2,9 +2,8 @@ import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { assert, expect, use } from 'chai';
-import chaiAsPromised from 'chai-as-promised';
 import { UINT8, UINT32_BE, Uint8ArrayType } from 'token-types';
+import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
 import { TokenizerBoundaryError as CoreBoundaryError, createTokenizerView as coreCreateView } from '../lib/core.js';
 import {
   BufferSizeError,
@@ -20,8 +19,7 @@ import {
   type ITokenizerOptions,
   TokenizerBoundaryError
 } from '../lib/index.js';
-
-use(chaiAsPromised);
+import { errorLike } from './util.js';
 
 const bytes = Uint8Array.from({ length: 16 }, (_, index) => index);
 let directory: string;
@@ -83,10 +81,10 @@ const factories: {
 ];
 
 describe('Finite tokenizer views', () => {
-  before(async () => {
+  beforeAll(async () => {
     directory = await mkdtemp(path.join(tmpdir(), 'strtok3-view-'));
   });
-  after(async () => {
+  afterAll(async () => {
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -167,8 +165,8 @@ describe('Finite tokenizer views', () => {
             assert.throws(() => randomView.setPosition(9), TokenizerBoundaryError);
             assert.strictEqual(view.position, 8);
           } else {
-            await expect(view.readToken(UINT8, 0)).to.be.rejectedWith('equal or greater');
-            await expect(view.peekToken(UINT8, 0)).to.be.rejectedWith('equal or greater');
+            await expect(view.readToken(UINT8, 0)).rejects.toThrow('equal or greater');
+            await expect(view.peekToken(UINT8, 0)).rejects.toThrow('equal or greater');
             assert.strictEqual(view.position, 4);
           }
         } finally {
@@ -184,8 +182,8 @@ describe('Finite tokenizer views', () => {
               await source.ignore(2);
               const view = createTokenizerView(source, 4);
               const buffer = new Uint8Array(5).fill(0xff);
-              await expect(view[method](buffer, { mayBeLess })).to.be.rejectedWith(TokenizerBoundaryError);
-              await expect(view[method](new Uint8Array(1), { position: 4, mayBeLess })).to.be.rejectedWith(
+              await expect(view[method](buffer, { mayBeLess })).rejects.toThrow(TokenizerBoundaryError);
+              await expect(view[method](new Uint8Array(1), { position: 4, mayBeLess })).rejects.toThrow(
                 TokenizerBoundaryError
               );
               assert.strictEqual(source.position, 2);
@@ -202,13 +200,13 @@ describe('Finite tokenizer views', () => {
         const source = await make();
         try {
           const view = createTokenizerView(source, 3);
-          await expect(view.readToken(new Uint8ArrayType(Number.MAX_SAFE_INTEGER))).to.be.rejectedWith(
+          await expect(view.readToken(new Uint8ArrayType(Number.MAX_SAFE_INTEGER))).rejects.toThrow(
             TokenizerBoundaryError
           );
-          await expect(view.peekToken(new Uint8ArrayType(4))).to.be.rejectedWith(TokenizerBoundaryError);
-          await expect(view.readNumber(UINT32_BE)).to.be.rejectedWith(TokenizerBoundaryError);
-          await expect(view.peekNumber(UINT32_BE)).to.be.rejectedWith(TokenizerBoundaryError);
-          await expect(view.ignore(4)).to.be.rejectedWith(TokenizerBoundaryError);
+          await expect(view.peekToken(new Uint8ArrayType(4))).rejects.toThrow(TokenizerBoundaryError);
+          await expect(view.readNumber(UINT32_BE)).rejects.toThrow(TokenizerBoundaryError);
+          await expect(view.peekNumber(UINT32_BE)).rejects.toThrow(TokenizerBoundaryError);
+          await expect(view.ignore(4)).rejects.toThrow(TokenizerBoundaryError);
           assert.throws(() => view.createView(4), TokenizerBoundaryError);
           assert.throws(() => createTokenizerView(view, 4), TokenizerBoundaryError);
           assert.strictEqual(source.position, 0);
@@ -229,7 +227,7 @@ describe('Finite tokenizer views', () => {
           const grandchild = createTokenizerView(child, 2);
           assert.deepEqual(await grandchild.readToken(new Uint8ArrayType(2)), bytes.subarray(4, 6));
           assert.strictEqual(grandchild.remaining, 0);
-          await expect(grandchild.readNumber(UINT8)).to.be.rejectedWith(TokenizerBoundaryError);
+          await expect(grandchild.readNumber(UINT8)).rejects.toThrow(TokenizerBoundaryError);
           await grandchild.close();
           assert.strictEqual(child.position, 3);
           assert.strictEqual(parent.position, 4);
@@ -265,8 +263,8 @@ describe('Finite tokenizer views', () => {
           assert.strictEqual(parent.position, 2);
           assert.strictEqual(await parent.readNumber(UINT8), 2);
           assert.strictEqual(child.position, 1, 'a closed view keeps its last local position');
-          await expect(child.readNumber(UINT8)).to.be.rejectedWith('closed');
-          await expect(child.consumeRemainder()).to.be.rejectedWith('closed');
+          await expect(child.readNumber(UINT8)).rejects.toThrow('closed');
+          await expect(child.consumeRemainder()).rejects.toThrow('closed');
           assert.throws(() => child.createView(1), /closed/);
           await parent.close();
           assert.strictEqual(await source.readNumber(UINT8), 3);
@@ -284,7 +282,7 @@ describe('Finite tokenizer views', () => {
           assert.strictEqual(await view.peekBuffer(new Uint8Array(0)), 0);
           assert.strictEqual(await view.ignore(0), 0);
           assert.strictEqual(await view.consumeRemainder(), 0);
-          await expect(view.readNumber(UINT8)).to.be.rejectedWith(TokenizerBoundaryError);
+          await expect(view.readNumber(UINT8)).rejects.toThrow(TokenizerBoundaryError);
           assert.strictEqual(source.position, 3);
         } finally {
           await source.close();
@@ -295,10 +293,10 @@ describe('Finite tokenizer views', () => {
         const source = await make(bytes.subarray(0, 3));
         try {
           const view = createTokenizerView(source, 5);
-          await expect(view.peekToken(new Uint8ArrayType(4))).to.be.rejectedWith(EndOfStreamError);
+          await expect(view.peekToken(new Uint8ArrayType(4))).rejects.toThrow(EndOfStreamError);
           assert.strictEqual(source.position, 0);
           assert.deepEqual(await view.readToken(new Uint8ArrayType(2)), bytes.subarray(0, 2));
-          await expect(view.readBuffer(new Uint8Array(2))).to.be.rejectedWith(EndOfStreamError);
+          await expect(view.readBuffer(new Uint8Array(2))).rejects.toThrow(EndOfStreamError);
         } finally {
           await source.close();
         }
@@ -325,7 +323,7 @@ describe('Finite tokenizer views', () => {
         try {
           const parent = createTokenizerView(source, 8);
           const child = parent.createView(5);
-          await expect(child.consumeRemainder()).to.be.rejectedWith(EndOfStreamError);
+          await expect(child.consumeRemainder()).rejects.toThrow(EndOfStreamError);
           assert.isAtMost(source.position, 3);
           assert.strictEqual(parent.position, source.position);
           assert.strictEqual(child.position, source.position);
@@ -338,8 +336,8 @@ describe('Finite tokenizer views', () => {
         const source = await make(undefined, { maxBufferSize: 4 });
         try {
           const child = createTokenizerView(source, 16).createView(8);
-          await expect(child.readToken(new Uint8ArrayType(5))).to.be.rejectedWith(BufferSizeError);
-          await expect(child.peekToken(new Uint8ArrayType(5))).to.be.rejectedWith(BufferSizeError);
+          await expect(child.readToken(new Uint8ArrayType(5))).rejects.toThrow(BufferSizeError);
+          await expect(child.peekToken(new Uint8ArrayType(5))).rejects.toThrow(BufferSizeError);
           assert.strictEqual(source.position, 0);
           assert.deepEqual(await child.readToken(new Uint8ArrayType(4)), bytes.subarray(0, 4));
         } finally {
@@ -356,11 +354,11 @@ describe('Finite tokenizer views', () => {
       assert.throws(() => createTokenizerView(source, value), RangeError);
       assert.throws(() => view.createView(value), RangeError);
       assert.throws(() => view.setPosition(value), RangeError);
-      await expect(view.ignore(value)).to.be.rejectedWith(RangeError);
-      await expect(view.readToken(new Uint8ArrayType(value))).to.be.rejectedWith(RangeError);
-      await expect(view.peekToken(UINT8, value)).to.be.rejectedWith(RangeError);
-      await expect(view.readBuffer(new Uint8Array(1), { length: value })).to.be.rejectedWith(RangeError);
-      await expect(view.peekBuffer(new Uint8Array(1), { position: value })).to.be.rejectedWith(RangeError);
+      await expect(view.ignore(value)).rejects.toThrow(RangeError);
+      await expect(view.readToken(new Uint8ArrayType(value))).rejects.toThrow(RangeError);
+      await expect(view.peekToken(UINT8, value)).rejects.toThrow(RangeError);
+      await expect(view.readBuffer(new Uint8Array(1), { length: value })).rejects.toThrow(RangeError);
+      await expect(view.peekBuffer(new Uint8Array(1), { position: value })).rejects.toThrow(RangeError);
       assert.strictEqual(source.position, 0);
     });
   }
@@ -381,9 +379,8 @@ describe('Finite tokenizer views', () => {
     const source = await fromStream(Readable.from([bytes], { objectMode: false }));
     try {
       const view = createTokenizerView(source, 16);
-      await expect(view.readBuffer(new Uint8Array(1), { length: 2, position: 5 })).to.be.rejectedWith(
-        RangeError,
-        'target buffer'
+      await expect(view.readBuffer(new Uint8Array(1), { length: 2, position: 5 })).rejects.toSatisfy(
+        errorLike(RangeError, 'target buffer')
       );
       assert.strictEqual(source.position, 0);
     } finally {
@@ -399,7 +396,7 @@ describe('Finite tokenizer views', () => {
       const view = createTokenizerView(source, 16);
       await truncate(filePath, 3);
       assert.strictEqual(source.fileInfo.size, 16, 'cached size deliberately exceeds actual bytes');
-      await expect(view.consumeRemainder()).to.be.rejectedWith(EndOfStreamError);
+      await expect(view.consumeRemainder()).rejects.toThrow(EndOfStreamError);
       assert.strictEqual(source.position, 0);
     } finally {
       await source.close();
@@ -416,10 +413,10 @@ describe('Finite tokenizer views', () => {
     const parent = createTokenizerView(source, 8);
     const child = parent.createView(4);
     const pending = child.readBuffer(new Uint8Array(1));
-    await expect(parent.readNumber(UINT8)).to.be.rejectedWith('sequential');
-    await expect(child.peekNumber(UINT8)).to.be.rejectedWith('sequential');
-    await expect(parent.close()).to.be.rejectedWith('active operation');
-    await expect(child.close()).to.be.rejectedWith('active operation');
+    await expect(parent.readNumber(UINT8)).rejects.toThrow('sequential');
+    await expect(child.peekNumber(UINT8)).rejects.toThrow('sequential');
+    await expect(parent.close()).rejects.toThrow('active operation');
+    await expect(child.close()).rejects.toThrow('active operation');
     assert.throws(() => parent.createView(1), /sequential/);
     finish(1);
     assert.strictEqual(await pending, 1);
@@ -439,14 +436,14 @@ describe('Finite tokenizer views', () => {
     const next = createTokenizerView(source, 8);
     await next.abort();
     assert.isTrue(aborted);
-    await expect(next.readNumber(UINT8)).to.be.rejectedWith('closed');
+    await expect(next.readNumber(UINT8)).rejects.toThrow('closed');
   });
 
   it('keeps a child unusable after its parent view closes', async () => {
     const parent = createTokenizerView(fromBuffer(bytes), 8);
     const child = parent.createView(4);
     await parent.close();
-    await expect(child.readNumber(UINT8)).to.be.rejectedWith('closed');
+    await expect(child.readNumber(UINT8)).rejects.toThrow('closed');
     assert.throws(() => createTokenizerView(parent, 0), /closed/);
     await child.close();
   });

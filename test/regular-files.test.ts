@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import * as Token from 'token-types';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
   AbortError,
   BufferSizeError,
@@ -38,7 +39,7 @@ async function assertHandleClosed() {
 }
 
 describe('Regular-file-only factory', () => {
-  before(async () => {
+  beforeAll(async () => {
     directory = await fs.mkdtemp(path.join(tmpdir(), 'strtok3-regular-file-'));
     filePath = path.join(directory, 'sample.bin');
     await fs.writeFile(filePath, payload);
@@ -55,7 +56,7 @@ describe('Regular-file-only factory', () => {
     }
   });
 
-  after(async () => {
+  afterAll(async () => {
     await fs.rm(directory, { recursive: true, force: true });
   });
 
@@ -262,8 +263,9 @@ describe('Regular-file-only factory', () => {
         assert.equal(result.signal, null);
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stdout.trim(), 'rejected and closed');
-      }
-    ).timeout(5000);
+      },
+      5000
+    );
   }
 
   describe('Partial file reads', () => {

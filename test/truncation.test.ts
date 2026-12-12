@@ -1,12 +1,9 @@
 import { Readable } from 'node:stream';
-import { assert, expect, use } from 'chai';
-import chaiAsPromised from 'chai-as-promised';
 import { UINT8, Uint8ArrayType } from 'token-types';
+import { assert, describe, expect, it } from 'vitest';
 import { createTokenizerView, EndOfStreamError, fromBuffer, fromStream, fromWebStream } from '../lib/index.js';
 import { ReadStreamTokenizer } from '../lib/ReadStreamTokenizer.js';
 import type { ITokenizer, ITokenizerOptions } from '../lib/types.js';
-
-use(chaiAsPromised);
 
 const payload = Uint8Array.of(1, 2, 3);
 const factories: { name: string; make: (options?: ITokenizerOptions) => ITokenizer | Promise<ITokenizer> }[] = [
@@ -58,7 +55,7 @@ for (const { name, make } of factories) {
             if (mayBeLess) {
               assert.strictEqual(await result, 0);
             } else {
-              await expect(result).to.be.rejectedWith(EndOfStreamError);
+              await expect(result).rejects.toThrow(EndOfStreamError);
             }
             assert.deepEqual(buffer, Uint8Array.of(0xff));
             assert.strictEqual(source.position, 1);
@@ -80,7 +77,7 @@ for (const { name, make } of factories) {
           assert.strictEqual(await input.ignore(0), 0);
           assert.strictEqual(source.position, 2);
           assert.strictEqual(input.position, nested ? 0 : 2);
-          await expect(input.ignore(1)).to.be.rejectedWith(EndOfStreamError);
+          await expect(input.ignore(1)).rejects.toThrow(EndOfStreamError);
           assert.strictEqual(source.position, 2);
           assert.strictEqual(await input.readNumber(UINT8), 3);
         } finally {
@@ -103,7 +100,7 @@ for (const { name, make } of factories) {
                 assert.strictEqual(await result, 1);
                 assert.deepEqual(buffer, Uint8Array.of(3, 0xff));
               } else {
-                await expect(result).to.be.rejectedWith(EndOfStreamError);
+                await expect(result).rejects.toThrow(EndOfStreamError);
               }
               assert.strictEqual(source.position, method === 'readBuffer' ? payload.length : 1);
               if (method === 'peekBuffer') {
@@ -128,14 +125,14 @@ for (const { name, make } of factories) {
           for (let level = 0; level < depth; level++) {
             input = createTokenizerView(input, 8 * 1024 * 1024);
           }
-          await expect(input.ignore(4 * 1024 * 1024)).to.be.rejectedWith(EndOfStreamError);
+          await expect(input.ignore(4 * 1024 * 1024)).rejects.toThrow(EndOfStreamError);
           assert.strictEqual(tokenizer.position, 1);
           assert.strictEqual(input.position, depth === 0 ? 1 : 0);
           assert.strictEqual(await input.readNumber(UINT8), 2);
           assert.strictEqual(await input.ignore(1), 1);
           assert.strictEqual(tokenizer.position, payload.length);
           assert.strictEqual(await input.ignore(0), 0);
-          await expect(input.ignore(1)).to.be.rejectedWith(EndOfStreamError);
+          await expect(input.ignore(1)).rejects.toThrow(EndOfStreamError);
           assert.strictEqual(tokenizer.position, payload.length);
         } finally {
           await tokenizer.close();
@@ -147,7 +144,7 @@ for (const { name, make } of factories) {
       it(`accounts for consumed skip bytes when EOF is discovered while reading (size=${size})`, async () => {
         const tokenizer = await make({ fileInfo: { size } });
         try {
-          await expect(tokenizer.ignore(payload.length + 1)).to.be.rejectedWith(EndOfStreamError);
+          await expect(tokenizer.ignore(payload.length + 1)).rejects.toThrow(EndOfStreamError);
           assert.strictEqual(tokenizer.position, payload.length);
         } finally {
           await tokenizer.close();
@@ -158,7 +155,7 @@ for (const { name, make } of factories) {
     it('accounts for the bytes consumed by an exact read', async () => {
       const tokenizer = await make();
       try {
-        await expect(tokenizer.readToken(new Uint8ArrayType(4))).to.be.rejectedWith(EndOfStreamError);
+        await expect(tokenizer.readToken(new Uint8ArrayType(4))).rejects.toThrow(EndOfStreamError);
         assert.strictEqual(tokenizer.position, 3);
         assert.strictEqual(await tokenizer.readBuffer(new Uint8Array(1), { mayBeLess: true }), 0);
       } finally {
@@ -175,7 +172,7 @@ for (const { name, make } of factories) {
           if (mayBeLess) {
             assert.strictEqual(await peek, payload.length);
           } else {
-            await expect(peek).to.be.rejectedWith(EndOfStreamError);
+            await expect(peek).rejects.toThrow(EndOfStreamError);
           }
           assert.deepEqual(buffer.subarray(0, payload.length), payload);
           assert.strictEqual(buffer[3], 0xff, 'only bytes actually peeked may be copied');
@@ -203,7 +200,7 @@ for (const { name, make } of factories) {
     it('keeps partial exact peeks available for a subsequent read', async () => {
       const tokenizer = await make();
       try {
-        await expect(tokenizer.peekToken(new Uint8ArrayType(4))).to.be.rejectedWith(EndOfStreamError);
+        await expect(tokenizer.peekToken(new Uint8ArrayType(4))).rejects.toThrow(EndOfStreamError);
         assert.strictEqual(tokenizer.position, 0);
         assert.strictEqual(await tokenizer.readNumber(UINT8), 1);
         assert.deepEqual(await tokenizer.readToken(new Uint8ArrayType(2)), payload.subarray(1));
@@ -236,7 +233,7 @@ describe('Known-size stream peek I/O', () => {
                 if (mayBeLess) {
                   assert.strictEqual(await result, 0);
                 } else {
-                  await expect(result).to.be.rejectedWith(EndOfStreamError);
+                  await expect(result).rejects.toThrow(EndOfStreamError);
                 }
                 assert.deepEqual(buffer, Uint8Array.of(0xff));
                 assert.strictEqual(source.position, 0);
@@ -276,8 +273,8 @@ describe('Known-size stream skip I/O', () => {
       const source = fromWebStream(stream, { fileInfo: { size } });
       try {
         const view = createTokenizerView(source, 8 * 1024 * 1024);
-        await expect(view.ignore(4 * 1024 * 1024)).to.be.rejectedWith(EndOfStreamError);
-        await expect(view.consumeRemainder()).to.be.rejectedWith(EndOfStreamError);
+        await expect(view.ignore(4 * 1024 * 1024)).rejects.toThrow(EndOfStreamError);
+        await expect(view.consumeRemainder()).rejects.toThrow(EndOfStreamError);
         assert.strictEqual(emitted, 0);
         assert.strictEqual(source.position, 0);
         assert.strictEqual(view.remaining, 8 * 1024 * 1024);
@@ -295,7 +292,7 @@ describe('Buffer peeks past underlying EOF', () => {
     const source = fromBuffer(payload);
     assert.strictEqual(await source.peekBuffer(new Uint8Array(1), { position: 5, mayBeLess: true }), 0);
     assert.strictEqual(source.position, 0);
-    await expect(source.peekBuffer(new Uint8Array(1), { position: 5 })).to.be.rejectedWith(EndOfStreamError);
+    await expect(source.peekBuffer(new Uint8Array(1), { position: 5 })).rejects.toThrow(EndOfStreamError);
     assert.strictEqual(await source.readNumber(UINT8), 1);
   });
 });
