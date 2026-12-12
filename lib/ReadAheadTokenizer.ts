@@ -62,6 +62,8 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
   private readonly windows: IWindow[] = [];
   private readonly pending = new Set<IPendingRead>();
   private closing = false;
+  // Set once the pending prefetches are done: from then on the source is left alone
+  private released = false;
 
   /**
    * @param source - Tokenizer to read from, which the caller closes after this one;
@@ -145,8 +147,9 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
 
   /** Explicit cancellation propagates to the borrowed source and affects its other users. */
   public async abort(): Promise<void> {
-    // Reach the source at once, also from an abort signal. Closing does not abort the source.
-    const sourceAborted = this.closing ? undefined : this.source.abort();
+    // Reach the source at once, also from an abort signal and while close() waits for a prefetch.
+    // The cleanup of close() itself does not abort the source.
+    const sourceAborted = this.released ? undefined : this.source.abort();
     await super.abort();
     await sourceAborted;
   }
@@ -157,6 +160,7 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
     // The caller may close the source from onClose: not under a read which is still in progress
     await Promise.all([...this.pending].map(read => read.done));
     this.windows.length = 0;
+    this.released = true;
     await super.closeOnce();
   }
 
