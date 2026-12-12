@@ -2,8 +2,8 @@ import nodeAssert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { assert } from 'chai';
 import { UINT8 } from 'token-types';
+import { assert, describe, it } from 'vitest';
 import {
   fromBlob,
   fromBuffer,

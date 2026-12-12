@@ -122,3 +122,10 @@ export function stringToReadableStream(
 
   return stream;
 }
+
+/**
+ * Predicate for `expect(promise).rejects.toSatisfy()`: an error of a type, with a message which contains a text
+ */
+export function errorLike(type: new (...args: never[]) => Error, message: string): (error: unknown) => boolean {
+  return error => error instanceof type && error.message.includes(message);
+}

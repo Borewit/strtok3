@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { assert } from 'chai';
 import * as Token from 'token-types';
+import { assert, describe, it } from 'vitest';
 import { ReadAheadTokenizer as coreExport } from '../lib/core.js';
 import {
   AbortError,
