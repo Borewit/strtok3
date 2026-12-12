@@ -1756,6 +1756,32 @@ describe('fromStream with mayBeLess flag', () => {
         assert.strictEqual(result.status, 0, result.stderr);
       });
 
+      for (const event of ['open', 'error', 'close'] as const) {
+        it(`waits for a pending file-open to settle with '${event}' when metadata discovery fails`, async () => {
+          const stream = Object.assign(new PassThrough(), {
+            path: getResourcePath('file-does-not-exist'),
+            pending: true
+          });
+          let settled = false;
+          const rejected = nodeAssert.rejects(fromStream(stream), { code: 'ENOENT' }).finally(() => {
+            settled = true;
+          });
+          try {
+            await expect.poll(() => stream.listenerCount('open')).toBe(1);
+            await waitForImmediate();
+            assert.isFalse(settled, 'should wait for the file-open to settle');
+
+            stream.emit(event, ...(event === 'error' ? [new Error('open failed')] : []));
+            await rejected;
+            for (const name of ['open', 'readable', 'end', 'error', 'close']) {
+              assert.strictEqual(stream.listenerCount(name), 0, name);
+            }
+          } finally {
+            stream.destroy();
+          }
+        });
+      }
+
       it('does not wait for file-open events after the stream is destroyed', async () => {
         const stream = Object.assign(new PassThrough(), {
           path: getResourcePath('file-does-not-exist'),
@@ -1859,6 +1885,34 @@ describe('fromStream with mayBeLess flag', () => {
       }).to.throw('Expected an instance of stream.Readable');
     });
 
+    it('rejects reads before the current stream position without consuming input', async () => {
+      const tokenizer = await fromStream(Readable.from([Uint8Array.of(1, 2, 3, 4)], { objectMode: false }));
+      const expected = { message: '`options.position` must be equal or greater than `tokenizer.position`' };
+      try {
+        await tokenizer.ignore(2);
+        await nodeAssert.rejects(tokenizer.readToken(Token.UINT8, 1), expected);
+        await nodeAssert.rejects(tokenizer.peekToken(Token.UINT8, 1), expected);
+        await nodeAssert.rejects(tokenizer.readBuffer(new Uint8Array(1), { position: 1 }), expected);
+        await nodeAssert.rejects(tokenizer.peekBuffer(new Uint8Array(1), { position: 1 }), expected);
+        assert.strictEqual(tokenizer.position, 2);
+        assert.strictEqual(await tokenizer.readToken(Token.UINT8), 3);
+      } finally {
+        await tokenizer.close();
+      }
+    });
+
+    it('does not fall back to a default web reader on an unexpected getReader() error', () => {
+      const error = new Error('getReader failed');
+      const modes: (string | undefined)[] = [];
+      const stream = new ReadableStream<Uint8Array>();
+      stream.getReader = ((options?: { mode?: string }) => {
+        modes.push(options?.mode);
+        throw error;
+      }) as typeof stream.getReader;
+      nodeAssert.throws(() => makeWebStreamReader(stream), error);
+      assert.deepEqual(modes, ['byob']);
+    });
+
     describe('Pending read cleanup', () => {
       for (const action of ['abort', 'close', 'error'] as const) {
         it(`detaches pending reads and stops buffer writes after ${action}`, async () => {
@@ -1915,6 +1969,57 @@ describe('fromStream with mayBeLess flag', () => {
           }
         });
       }
+
+      it('wraps a non-Error value thrown by the source', async () => {
+        const stream = new PassThrough();
+        const reader = new StreamReader(stream);
+        const rejected = nodeAssert.rejects(reader.read(new Uint8Array(1)), new Error('not an error object'));
+        try {
+          stream.read = () => {
+            // biome-ignore lint/style/useThrowOnlyError: a third-party stream may throw any value
+            throw 'not an error object';
+          };
+          stream.emit('readable');
+          await rejected;
+        } finally {
+          await reader.close();
+          stream.destroy();
+        }
+      });
+
+      for (const mayBeLess of [false, true]) {
+        it(`propagates a source error to a pending peek (mayBeLess ${mayBeLess})`, async () => {
+          const stream = new PassThrough();
+          const tokenizer = await fromStream(stream);
+          const error = new Error('source error');
+          const output = Uint8Array.of(99);
+          const rejected = nodeAssert.rejects(tokenizer.peekBuffer(output, { mayBeLess }), error);
+          try {
+            stream.emit('error', error);
+            await rejected;
+            assert.deepEqual(output, Uint8Array.of(99));
+            assert.strictEqual(tokenizer.position, 0);
+          } finally {
+            await tokenizer.close();
+            stream.destroy();
+          }
+        });
+      }
+
+      it('rejects new reads after the reader was aborted', async () => {
+        const stream = new PassThrough();
+        const reader = new StreamReader(stream);
+        const output = Uint8Array.of(99);
+        try {
+          await reader.abort();
+          stream.write(Uint8Array.of(42));
+          await nodeAssert.rejects(reader.read(output), AbortError);
+          await nodeAssert.rejects(reader.read(output, true), AbortError);
+          assert.deepEqual(output, Uint8Array.of(99));
+        } finally {
+          stream.destroy();
+        }
+      });
 
       it('settles every pending read when cancellation occurs', async () => {
         const stream = new PassThrough();

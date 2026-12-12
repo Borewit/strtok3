@@ -403,6 +403,20 @@ describe('Finite tokenizer views', () => {
     }
   });
 
+  it('rejects an exact remainder when a custom source reports a short peek or ignore', async () => {
+    const random = fromBuffer(bytes);
+    random.peekBuffer = async () => 0;
+    const randomView = createTokenizerView(random, 8);
+    await expect(randomView.consumeRemainder()).rejects.toThrow(EndOfStreamError);
+    assert.strictEqual(random.position, 0);
+
+    const sequential = await fromStream(Readable.from([bytes], { objectMode: false }));
+    sequential.ignore = async length => length - 1;
+    const sequentialView = createTokenizerView(sequential, 8);
+    await expect(sequentialView.consumeRemainder()).rejects.toThrow(EndOfStreamError);
+    await sequential.close();
+  });
+
   it('rejects overlapping parent/child operations and close during an active read', async () => {
     const source = fromBuffer(bytes);
     let finish: (count: number) => void = () => assert.fail('read has not started');
@@ -432,6 +446,7 @@ describe('Finite tokenizer views', () => {
     };
     const view = createTokenizerView(source, 8);
     await view.close();
+    await view.abort();
     assert.isFalse(aborted);
     const next = createTokenizerView(source, 8);
     await next.abort();
