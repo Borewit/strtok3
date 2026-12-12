@@ -281,28 +281,55 @@ describe('ReadAheadTokenizer', () => {
       }
     });
 
-    it('lets abort() reach the source while close() waits for a prefetch', async () => {
+    for (const cancel of ['abort()', 'the abort signal', 'the abort signal, aborted as close() is called'] as const) {
+      it(`lets ${cancel} reach the source while close() waits for a prefetch`, async () => {
+        const source = fromBuffer(data);
+        let aborts = 0;
+        let release: () => void = () => undefined;
+        // A read which settles only when the source is aborted
+        source.peekBuffer = () =>
+          new Promise<number>((_, reject) => {
+            release = () => reject(new AbortError());
+          });
+        source.abort = async () => {
+          aborts++;
+          release();
+        };
+        const controller = new AbortController();
+        const tokenizer = new ReadAheadTokenizer(source, { abortSignal: controller.signal });
+        tokenizer.prefetch(0, 64);
+        const closed = tokenizer.close();
+        if (cancel !== 'the abort signal, aborted as close() is called') {
+          // Let close() start waiting for the prefetch
+          await Promise.resolve();
+          assert.strictEqual(aborts, 0);
+        }
+        if (cancel === 'abort()') {
+          await tokenizer.abort();
+        } else {
+          controller.abort();
+        }
+        await closed;
+        assert.strictEqual(aborts, 1);
+        // Once closed, the source is left alone
+        await tokenizer.abort();
+        controller.abort();
+        assert.strictEqual(aborts, 1);
+      });
+    }
+
+    it('detaches the abort signal when close() completes', async () => {
       const source = fromBuffer(data);
       let aborts = 0;
-      let release: () => void = () => undefined;
-      // A read which settles only when the source is aborted
-      source.peekBuffer = () =>
-        new Promise<number>((_, reject) => {
-          release = () => reject(new AbortError());
-        });
       source.abort = async () => {
         aborts++;
-        release();
       };
-      const tokenizer = new ReadAheadTokenizer(source);
-      tokenizer.prefetch(0, 64);
-      const closed = tokenizer.close();
-      await tokenizer.abort();
-      await closed;
-      assert.strictEqual(aborts, 1);
-      // Once closed, the source is left alone
-      await tokenizer.abort();
-      assert.strictEqual(aborts, 1);
+      const controller = new AbortController();
+      const tokenizer = new ReadAheadTokenizer(source, { abortSignal: controller.signal });
+      await tokenizer.close();
+      controller.abort();
+      await Promise.resolve();
+      assert.strictEqual(aborts, 0);
     });
 
     it('propagates abort() and the abort signal to the source', async () => {
