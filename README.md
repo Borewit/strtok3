@@ -74,6 +74,7 @@ Use one of the methods to instantiate an [_abstract tokenizer_](#tokenizer-objec
 - [fromStream](#fromstream-function)
 - [fromWebStream](#fromwebstream-function)
 - [createTokenizerView](#createtokenizerview-function)
+- [ReadAheadTokenizer](#readaheadtokenizer-class), to wrap a file or blob tokenizer
 
 > [!NOTE]
 > `fromFile` requires Node.js file-system APIs, and `fromStream` requires a Node.js readable stream.
@@ -329,6 +330,52 @@ on the original source, or separate views created from it, cannot be coordinated
 by a view, so callers must keep those sequential too. Explicit `abort()`
 propagates to the shared source to cancel pending input and affects its other
 users; it also closes the view.
+
+#### `ReadAheadTokenizer` class
+
+Wraps a random-access tokenizer, such as a file or blob tokenizer, and serves small reads and peeks from a few windows which are read from the source in one piece.
+Parsing many small tokens then reads the source once per window instead of once per token.
+Exported from both `strtok3` and `strtok3/core`.
+
+```js
+import { fromFile, ReadAheadTokenizer } from 'strtok3';
+import * as Token from 'token-types';
+
+const tokenizer = new ReadAheadTokenizer(await fromFile('audio.mp3'));
+try {
+  // Start reading the head and the tail of the file in parallel
+  tokenizer.prefetch(0, 4096);
+  tokenizer.prefetch(tokenizer.fileInfo.size - 128, 128);
+
+  const id = await tokenizer.readToken(Token.UINT32_BE); // Served from the first window
+} finally {
+  await tokenizer.close(); // Also closes the file
+}
+```
+
+```ts
+new ReadAheadTokenizer(source: IRandomAccessTokenizer, options?: IReadAheadOptions)
+```
+
+| Option        | Type                  | Description                                                                                                          |
+| ------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| windowSize    | `number`              | Bytes read from the source when a small read is not in a window. Defaults to 16 KiB, capped by `maxBufferSize`.      |
+| maxWindows    | `number`              | Number of windows kept, including prefetched ranges. The least recently used window is dropped first. Defaults to 4. |
+| maxBufferSize | `number`              | As in [`ITokenizerOptions`](#itokenizeroptions-interface); the wrapper does not inherit the limit of its source.     |
+| onClose       | `() => Promise<void>` | As in [`ITokenizerOptions`](#itokenizeroptions-interface), invoked after the source is closed.                       |
+| abortSignal   | `AbortSignal`         | As in [`ITokenizerOptions`](#itokenizeroptions-interface); aborting also aborts the source.                          |
+
+It is a random-access tokenizer itself, with the `fileInfo` of its source and these differences:
+
+- **Cursor:** it has its own `position` and reads the source by position only; the cursor of the source does not move.
+- **Large reads:** a read or peek of `windowSize` bytes or more, or beyond the advertised size, goes straight from the source into the target and is not kept.
+- **Ownership:** `close()` waits for pending prefetches, closes the source, and then invokes `onClose`. `abort()` aborts the source.
+- **Snapshot:** bytes in a window are not read again, so a later change of the source may not be seen.
+- **Memory:** at most `maxWindows` windows are kept, each of `windowSize` bytes or the length of a prefetched range.
+
+`prefetch(position, length)` starts reading a range without waiting for it, at most `maxBufferSize` bytes; the part beyond the end of the source is ignored.
+Ranges requested together are read in parallel, which requires a source that supports overlapping peeks at explicit positions: the buffer, blob, and file tokenizers do, [tokenizer views](#createtokenizerview-function) do not.
+A read within a pending range waits for it. A failed prefetch is not reported by itself; the read of those bytes reads them again and reports the failure.
 
 ### `TokenWriter` class
 
