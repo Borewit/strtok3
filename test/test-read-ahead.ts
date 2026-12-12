@@ -318,6 +318,27 @@ describe('ReadAheadTokenizer', () => {
       });
     }
 
+    it('does not report a failing source abort from the signal while closing', async () => {
+      const source = fromBuffer(data);
+      let release: () => void = () => undefined;
+      source.peekBuffer = () =>
+        new Promise<number>(resolve => {
+          release = () => resolve(0);
+        });
+      source.abort = async () => {
+        release();
+        throw new Error('abort failed');
+      };
+      const controller = new AbortController();
+      const tokenizer = new ReadAheadTokenizer(source, { abortSignal: controller.signal });
+      tokenizer.prefetch(0, 64);
+      const closed = tokenizer.close();
+      await Promise.resolve();
+      controller.abort();
+      // The signal has nobody to report to; close() completes
+      await closed;
+    });
+
     it('detaches the abort signal when close() completes', async () => {
       const source = fromBuffer(data);
       let aborts = 0;
