@@ -369,7 +369,7 @@ new ReadAheadTokenizer(source: IRandomAccessTokenizer, options?: IReadAheadOptio
 
 It is a random-access tokenizer itself, with the `fileInfo` of its source and these differences:
 
-- **Cursor:** it has its own `position` and reads the source by position only; the cursor of the source does not move.
+- **Cursor:** it has its own `position` and reads the source by position only; the cursor of the source does not move. To continue on the source where the read-ahead tokenizer stopped, call `source.setPosition(tokenizer.position)` first.
 - **Large reads:** a read or peek of `windowSize` bytes or more, or beyond the advertised size, goes straight from the source into the target and is not kept.
 - **Ownership:** the source is borrowed, as with a [tokenizer view](#createtokenizerview-function). `close()` waits for pending prefetches, releases the windows and invokes `onClose`; it never closes or aborts the source. Close the read-ahead tokenizer before its source. Explicit `abort()`, or the abort signal, propagates to the source and affects its other users.
 - **Snapshot:** bytes in a window are not read again, so a later change of the source may not be seen.
