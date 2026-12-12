@@ -27,7 +27,7 @@
     "bun:test": "bun run --bun test",
     "test-coverage": "c8 yarn run test",
     "start": "yarn run compile && yarn run lint && yarn run cover-test",
-    "update-biome": "yarn add -D --exact @biomejs/biome && npx @biomejs/biome migrate --write",
+    "update:biome": "yarn add -D --exact @biomejs/biome && npx @biomejs/biome migrate --write",
     "lint:ts:fix": "yarn run fix",
     "deps:refresh": "yarn up -R '**' && yarn dedupe"
   },
@@ -59,7 +59,7 @@
     "@tokenizer/token": "^0.3.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.7",
+    "@biomejs/biome": "2.6.10",
     "@types/chai": "^5.2.3",
     "@types/chai-as-promised": "^8.0.2",
     "@types/debug": "^4.1.13",
