@@ -1,4 +1,4 @@
-import { AbstractRandomAccessTokenizer } from './AbstractRandomAccessTokenizer.js';
+import { AbortableRandomAccessTokenizer } from './AbortableRandomAccessTokenizer.js';
 import { isRandomAccessTokenizer } from './isRandomAccessTokenizer.js';
 import { EndOfStreamError } from './stream/index.js';
 import type {
@@ -54,7 +54,7 @@ function validateOptions(source: IRandomAccessTokenizer, options?: IReadAheadOpt
  * It has its own cursor and reads the source by position only.
  * The source is borrowed: `close()` leaves it open, `abort()` propagates to it.
  */
-export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
+export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
   public readonly fileInfo: IRandomAccessFileInfo;
   private readonly windowSize: number;
   private readonly maxWindows: number;
@@ -97,7 +97,7 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
     this.validateLength(length, 'length');
     this.validateLength(position + length, 'end position');
     const count = Math.min(length, this.fileInfo.size - position);
-    if (count <= 0 || this.closing) {
+    if (count <= 0 || this.closing || this.sourceAborted) {
       return;
     }
     this.validateBufferSize(count);
@@ -124,6 +124,7 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
       return 0;
     }
     await this.findPending(position, length)?.done;
+    this.assertNotAborted();
     const window = this.findWindow(position, length);
     if (window) {
       const offset = position - window.position;
@@ -143,6 +144,7 @@ export class ReadAheadTokenizer extends AbstractRandomAccessTokenizer {
       bytesRead = Math.min(count, length);
       target.set(bytes.subarray(0, bytesRead));
     }
+    this.assertNotAborted();
     if (!mayBeLess && bytesRead < length) {
       throw new EndOfStreamError();
     }

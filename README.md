@@ -684,13 +684,15 @@ For Web streams, `close()` releases the reader lock. A BYOB reader leaves the so
 
 #### `abort` function
 
-Abort pending asynchronous stream operations.
+Abort pending asynchronous operations.
 
 ```ts
 abort(): Promise<void>
 ```
 
-This is a no-op for buffer, blob, and file tokenizers.
+For buffer, blob, file, and read-ahead tokenizers, pending and later reads, peeks, and `ignore()` calls reject with the exported `AbortError`.
+A physical file or blob read which already started is not interrupted: the operation rejects once it settles, without starting another one.
+Aborting does not close the file or invoke `onClose`; call `close()` as well. Aborting the configured `AbortSignal` has the same effect.
 
 For Node.js streams, pending reads reject with the exported `AbortError`, and buffered
 peek data is discarded. The underlying stream is not destroyed. Calling `close()` or
@@ -799,7 +801,7 @@ reads and peeks for that tokenizer; no per-read limit is needed. Each attribute 
 | maxBufferSize | number                                                                      | Maximum bytes in a dynamically sized tokenizer buffer or stream lookahead span. Disabled by default (`Infinity`). Must be a positive safe integer or `Infinity`. |
 | fileInfo      | [IFileInfo](#ifileinfo-interface)                                           | Additional metadata about the input                                                                                                                              |
 | onClose       | `() => Promise<void>`                                                       | Asynchronous callback invoked when a buffer, blob, or file tokenizer is closed                                                                                   |
-| abortSignal   | [AbortSignal](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) | Signal used to abort asynchronous stream operations                                                                                                              |
+| abortSignal   | [AbortSignal](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) | Signal used to abort operations, see [`abort()`](#abort-function)                                                                                                |
 
 Creating a tokenizer with an already-aborted `abortSignal` throws or rejects with `AbortError`
 before acquiring file handles or stream readers. Signal listeners are removed when the signal
