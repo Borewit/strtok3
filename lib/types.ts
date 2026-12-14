@@ -151,7 +151,9 @@ export interface ITokenizer {
   close(): Promise<void>;
 
   /**
-   * Abort pending asynchronous operations
+   * Abort pending asynchronous operations.
+   * Buffer, blob, file and read-ahead tokenizers reject pending and later reads, peeks and `ignore()` with AbortError.
+   * Does not release resources: call `close()` as well.
    */
   abort(): Promise<void>;
 
@@ -184,7 +186,7 @@ export interface ITokenizerOptions {
   onClose?: OnClose;
 
   /**
-   * Pass `AbortSignal` which can stop active async operations
+   * Pass `AbortSignal` which can stop active async operations, with the effect of calling `abort()`
    * Ref: https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal
    */
   abortSignal?: AbortSignal;

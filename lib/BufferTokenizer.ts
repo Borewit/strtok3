@@ -1,8 +1,8 @@
-import { AbstractRandomAccessTokenizer } from './AbstractRandomAccessTokenizer.js';
+import { AbortableRandomAccessTokenizer } from './AbortableRandomAccessTokenizer.js';
 import { EndOfStreamError } from './stream/index.js';
 import type { INormalizedReadChunkOptions, IRandomAccessFileInfo, ITokenizerOptions } from './types.js';
 
-export class BufferTokenizer extends AbstractRandomAccessTokenizer {
+export class BufferTokenizer extends AbortableRandomAccessTokenizer {
   public fileInfo: IRandomAccessFileInfo;
 
   /**

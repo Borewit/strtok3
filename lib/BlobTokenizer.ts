@@ -1,8 +1,8 @@
-import { AbstractRandomAccessTokenizer } from './AbstractRandomAccessTokenizer.js';
+import { AbortableRandomAccessTokenizer } from './AbortableRandomAccessTokenizer.js';
 import { EndOfStreamError } from './stream/index.js';
 import type { INormalizedReadChunkOptions, IRandomAccessFileInfo, ITokenizerOptions } from './types.js';
 
-export class BlobTokenizer extends AbstractRandomAccessTokenizer {
+export class BlobTokenizer extends AbortableRandomAccessTokenizer {
   public fileInfo: IRandomAccessFileInfo;
 
   /**
@@ -24,6 +24,7 @@ export class BlobTokenizer extends AbstractRandomAccessTokenizer {
       throw new EndOfStreamError();
     }
     for (let offset = 0; offset < bytes2read; ) {
+      this.assertNotAborted();
       const chunkLength = Math.min(this.maxBufferSize, bytes2read - offset);
       const position = options.position + offset;
       const arrayBuffer = await this.blob.slice(position, position + chunkLength).arrayBuffer();

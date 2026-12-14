@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import fs, { type FileHandle } from 'node:fs/promises';
+import { AbortableRandomAccessTokenizer } from './AbortableRandomAccessTokenizer.js';
 import { throwIfAborted } from './AbortSignal.js';
-import { AbstractRandomAccessTokenizer } from './AbstractRandomAccessTokenizer.js';
 import { getMaxBufferSize } from './BufferSizeError.js';
 import { NotRegularFileError } from './NotRegularFileError.js';
 import { EndOfStreamError } from './stream/index.js';
@@ -29,8 +29,11 @@ interface IFileTokenizerOptions extends ITokenizerOptions {
   fileInfo: IRandomAccessFileInfo;
 }
 
-export class FileTokenizer extends AbstractRandomAccessTokenizer {
+export class FileTokenizer extends AbortableRandomAccessTokenizer {
   public fileInfo: IRandomAccessFileInfo;
+  private readonly pendingReads = new Set<Promise<unknown>>();
+  // The base class forgets its signal when close() starts
+  private readonly signal?: AbortSignal;
 
   /**
    * Create tokenizer from provided file path
@@ -64,6 +67,7 @@ export class FileTokenizer extends AbstractRandomAccessTokenizer {
   ) {
     super(options);
     this.fileInfo = options.fileInfo;
+    this.signal = options.abortSignal;
   }
 
   /**
@@ -73,6 +77,7 @@ export class FileTokenizer extends AbstractRandomAccessTokenizer {
    * @returns Promise number of bytes read
    */
   public override async readBuffer(uint8Array: Uint8Array, options?: IReadChunkOptions): Promise<number> {
+    this.assertNotAborted();
     // Unlike the shared implementation, the cursor follows each physical read, also when a later one fails.
     const normOptions = this.normalizeOptions(uint8Array, options);
     this.position = normOptions.position;
@@ -95,12 +100,17 @@ export class FileTokenizer extends AbstractRandomAccessTokenizer {
   ): Promise<number> {
     let bytesRead = 0;
     while (bytesRead < options.length) {
-      const res = await this.fileHandle.read(
+      this.assertNotAborted();
+      const read = this.fileHandle.read(
         uint8Array,
         bytesRead,
         options.length - bytesRead,
         options.position + bytesRead
       );
+      this.pendingReads.add(read);
+      const res = await read.finally(() => this.pendingReads.delete(read));
+      // A read which was pending during the abort is not reported, nor does it move the cursor
+      this.assertNotAborted();
       bytesRead += res.bytesRead;
       if (advancePosition) {
         this.position += res.bytesRead;
@@ -116,7 +126,28 @@ export class FileTokenizer extends AbstractRandomAccessTokenizer {
   }
 
   protected async closeOnce(): Promise<void> {
+    // Node.js waits for pending reads itself; Bun before 1.4 leaks the file descriptor when closed during a read
+    await this.settlePendingReads();
     await this.fileHandle.close();
     await super.closeOnce();
+  }
+
+  /** Wait for the physical reads in progress, which the abort signal can still reject. */
+  private async settlePendingReads(): Promise<void> {
+    if (this.pendingReads.size === 0) {
+      return;
+    }
+    const onAbort = (): void => {
+      void this.abort();
+    };
+    if (this.signal?.aborted) {
+      onAbort();
+    }
+    this.signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      await Promise.allSettled(this.pendingReads);
+    } finally {
+      this.signal?.removeEventListener('abort', onAbort);
+    }
   }
 }
