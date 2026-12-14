@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { assert } from 'chai';
 import * as Token from 'token-types';
+import { afterAll, assert, beforeAll, describe, it } from 'vitest';
 import {
   AbortError,
   createTokenizerView,
@@ -44,13 +44,13 @@ describe('Abort random-access tokenizers', () => {
   let directory: string;
   let filePath: string;
 
-  before(async () => {
+  beforeAll(async () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'strtok3-abort-'));
     filePath = path.join(directory, 'data.bin');
     await fs.writeFile(filePath, data);
   });
 
-  after(() => fs.rm(directory, { recursive: true }));
+  afterAll(() => fs.rm(directory, { recursive: true }));
 
   const factories: [string, (options?: ITokenizerOptions) => Promise<IRandomAccessTokenizer>][] = [
     ['buffer', async options => fromBuffer(data, options)],
@@ -252,32 +252,32 @@ describe('Abort random-access tokenizers', () => {
   });
 
   for (const abortFirst of [false, true]) {
-    it(`leaves no file handle open when closed during a read (abort first=${abortFirst})`, async function () {
-      if (!existsSync('/proc/self/fd')) {
-        this.skip();
+    it.skipIf(!existsSync('/proc/self/fd'))(
+      `leaves no file handle open when closed during a read (abort first=${abortFirst})`,
+      async () => {
+        const countHandles = () =>
+          readdirSync('/proc/self/fd').filter(fd => {
+            try {
+              return readlinkSync(`/proc/self/fd/${fd}`) === filePath;
+            } catch {
+              return false;
+            }
+          }).length;
+        const tokenizer = await fromFile(filePath);
+        const pending = tokenizer.readBuffer(new Uint8Array(32)).catch((error: unknown) => error);
+        if (abortFirst) {
+          await tokenizer.abort();
+        }
+        assert.strictEqual(countHandles(), 1);
+        await tokenizer.close();
+        const result = await pending;
+        if (abortFirst) {
+          assert.instanceOf(result, AbortError);
+        } else {
+          assert.strictEqual(result, 32);
+        }
+        assert.strictEqual(countHandles(), 0);
       }
-      const countHandles = () =>
-        readdirSync('/proc/self/fd').filter(fd => {
-          try {
-            return readlinkSync(`/proc/self/fd/${fd}`) === filePath;
-          } catch {
-            return false;
-          }
-        }).length;
-      const tokenizer = await fromFile(filePath);
-      const pending = tokenizer.readBuffer(new Uint8Array(32)).catch((error: unknown) => error);
-      if (abortFirst) {
-        await tokenizer.abort();
-      }
-      assert.strictEqual(countHandles(), 1);
-      await tokenizer.close();
-      const result = await pending;
-      if (abortFirst) {
-        assert.instanceOf(result, AbortError);
-      } else {
-        assert.strictEqual(result, 32);
-      }
-      assert.strictEqual(countHandles(), 0);
-    });
+    );
   }
 });
