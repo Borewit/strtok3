@@ -60,7 +60,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@types/debug": "^4.1.13",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "5.1.2",
     "del-cli": "^8.0.1",
