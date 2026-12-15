@@ -1,16 +1,16 @@
 import { constants } from 'node:fs';
 import fs, { type FileHandle } from 'node:fs/promises';
 import { AbortableRandomAccessTokenizer } from './AbortableRandomAccessTokenizer.js';
-import { throwIfAborted } from './AbortSignal.js';
+import { followAbort, throwIfAborted } from './AbortSignal.js';
 import { getMaxBufferSize } from './BufferSizeError.js';
 import { NotRegularFileError } from './NotRegularFileError.js';
-import { EndOfStreamError } from './stream/index.js';
 import type {
   INormalizedReadChunkOptions,
   IRandomAccessFileInfo,
   IReadChunkOptions,
   ITokenizerOptions
 } from './types.js';
+import { checkBytesRead } from './validate.js';
 
 /** Options for creating a tokenizer from a file path. */
 export interface IFromFileOptions extends ITokenizerOptions {
@@ -119,35 +119,17 @@ export class FileTokenizer extends AbortableRandomAccessTokenizer {
         break;
       }
     }
-    if (!options.mayBeLess && bytesRead < options.length) {
-      throw new EndOfStreamError();
-    }
-    return bytesRead;
+    return checkBytesRead(bytesRead, options);
   }
 
   protected async closeOnce(): Promise<void> {
     // Node.js waits for pending reads itself; Bun before 1.4 leaks the file descriptor when closed during a read
-    await this.settlePendingReads();
+    if (this.pendingReads.size > 0) {
+      const unfollow = followAbort(this.signal, this.aborted, () => this.abort());
+      await Promise.allSettled(this.pendingReads);
+      unfollow();
+    }
     await this.fileHandle.close();
     await super.closeOnce();
-  }
-
-  /** Wait for the physical reads in progress, which the abort signal can still reject. */
-  private async settlePendingReads(): Promise<void> {
-    if (this.pendingReads.size === 0) {
-      return;
-    }
-    const onAbort = (): void => {
-      void this.abort();
-    };
-    if (this.signal?.aborted) {
-      onAbort();
-    }
-    this.signal?.addEventListener('abort', onAbort, { once: true });
-    try {
-      await Promise.allSettled(this.pendingReads);
-    } finally {
-      this.signal?.removeEventListener('abort', onAbort);
-    }
   }
 }

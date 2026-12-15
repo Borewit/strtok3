@@ -1,6 +1,6 @@
 import { AbortableRandomAccessTokenizer } from './AbortableRandomAccessTokenizer.js';
-import { EndOfStreamError } from './stream/index.js';
 import type { INormalizedReadChunkOptions, IRandomAccessFileInfo, ITokenizerOptions } from './types.js';
+import { checkBytesRead } from './validate.js';
 
 export class BlobTokenizer extends AbortableRandomAccessTokenizer {
   public fileInfo: IRandomAccessFileInfo;
@@ -15,14 +15,14 @@ export class BlobTokenizer extends AbortableRandomAccessTokenizer {
     options?: ITokenizerOptions
   ) {
     super(options);
-    this.fileInfo = { ...(options?.fileInfo ?? {}), ...{ size: blob.size, mimeType: blob.type } };
+    this.fileInfo = { ...options?.fileInfo, size: blob.size, mimeType: blob.type };
   }
 
   protected async readAt(target: Uint8Array, options: INormalizedReadChunkOptions): Promise<number> {
-    const bytes2read = Math.max(0, Math.min(this.blob.size - options.position, options.length));
-    if (!options.mayBeLess && bytes2read < options.length) {
-      throw new EndOfStreamError();
-    }
+    const bytes2read = checkBytesRead(
+      Math.max(0, Math.min(this.blob.size - options.position, options.length)),
+      options
+    );
     for (let offset = 0; offset < bytes2read; ) {
       this.assertNotAborted();
       const chunkLength = Math.min(this.maxBufferSize, bytes2read - offset);

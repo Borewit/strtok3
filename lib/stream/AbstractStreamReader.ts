@@ -79,10 +79,7 @@ export abstract class AbstractStreamReader implements IStreamReader {
     let bytesRead = 0;
     // consume peeked data first
     while (this.peekQueue.length > 0 && remaining > 0) {
-      const peekData = this.peekQueue.pop(); // Front of queue
-      if (!peekData) {
-        throw new Error('peekData should be defined');
-      }
+      const peekData = this.peekQueue.pop() as Uint8Array; // Front of queue
       const lenCopy = Math.min(peekData.length, remaining);
       buffer.set(peekData.subarray(0, lenCopy), bytesRead);
       bytesRead += lenCopy;
@@ -117,7 +114,7 @@ export abstract class AbstractStreamReader implements IStreamReader {
 
   /**
    * Read from stream
-   * @param buffer - Target Uint8Array (or Buffer) to store data read from stream in
+   * @param buffer - Non-empty target Uint8Array (or Buffer) to store data read from stream in
    * @param mayBeLess - If true, may fill the buffer partially
    * @protected Bytes read
    */

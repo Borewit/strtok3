@@ -10,12 +10,7 @@ import type {
   ITokenizer,
   ITokenizerView
 } from './types.js';
-
-function validateOffset(value: number, name: string): void {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new RangeError(`${name} must be a non-negative safe integer`);
-  }
-}
+import { validateForward, validateLength } from './validate.js';
 
 /**
  * Borrow length bytes starting at source.position. Creation never consumes input.
@@ -42,11 +37,10 @@ class TokenizerView implements ITokenizerView {
     protected readonly source: ITokenizer,
     protected readonly size: number
   ) {
-    validateOffset(size, 'length');
-    validateOffset(source.position, 'source position');
-    validateOffset(source.position + size, 'end position');
+    validateLength(size, 'length');
+    validateLength(source.position, 'source position');
+    validateLength(source.position + size, 'end position');
     if (source instanceof TokenizerView) {
-      source.assertAvailable();
       source.translateRange(size, source.position);
     }
     this.start = source.position;
@@ -84,7 +78,6 @@ class TokenizerView implements ITokenizerView {
     buffer: Uint8Array,
     options?: IReadChunkOptions
   ): Promise<number> {
-    this.assertAvailable();
     const length = options?.length ?? buffer.length;
     const position = options?.position ?? this.position;
     const absolutePosition = this.translateRange(length, position);
@@ -95,37 +88,31 @@ class TokenizerView implements ITokenizerView {
   }
 
   public async readToken<T>(token: IGetToken<T>, position = this.position): Promise<T> {
-    this.assertAvailable();
     const absolutePosition = this.translateRange(token.len, position);
     return this.run(() => this.source.readToken(token, absolutePosition));
   }
 
   public async peekToken<T>(token: IGetToken<T>, position: number | null = this.position): Promise<T> {
-    this.assertAvailable();
     const absolutePosition = this.translateRange(token.len, position ?? this.position);
     return this.run(() => this.source.peekToken(token, absolutePosition));
   }
 
   public async readNumber(token: IGetToken<number>): Promise<number> {
-    this.assertAvailable();
     this.translateRange(token.len, this.position);
     return this.run(() => this.source.readNumber(token));
   }
 
   public async peekNumber(token: IGetToken<number>): Promise<number> {
-    this.assertAvailable();
     this.translateRange(token.len, this.position);
     return this.run(() => this.source.peekNumber(token));
   }
 
   public async ignore(length: number): Promise<number> {
-    this.assertAvailable();
     this.translateRange(length, this.position);
     return this.run(() => this.source.ignore(length));
   }
 
   public async consumeRemainder(): Promise<number> {
-    this.assertAvailable();
     const length = this.remaining;
     const end = this.translateRange(length, this.position) + length;
     return this.run(async () => {
@@ -186,16 +173,17 @@ class TokenizerView implements ITokenizerView {
     }
   }
 
-  /** Validate the whole request before delegating or allowing a token allocation. */
+  /** Check availability and validate the whole request before delegating or allowing a token allocation. */
   protected translateRange(length: number, position: number): number {
-    validateOffset(length, 'length');
-    validateOffset(position, 'position');
-    validateOffset(position + length, 'end position');
+    this.assertAvailable();
+    validateLength(length, 'length');
+    validateLength(position, 'position');
+    validateLength(position + length, 'end position');
     if (position > this.size || length > this.size - position) {
       throw new TokenizerBoundaryError(position, length, this.size);
     }
-    if (!this.supportsRandomAccess() && position < this.position) {
-      throw new Error('`options.position` must be equal or greater than `tokenizer.position`');
+    if (!this.supportsRandomAccess()) {
+      validateForward(position, this.position);
     }
     return this.start + position;
   }
@@ -213,16 +201,11 @@ class TokenizerView implements ITokenizerView {
 class RandomAccessTokenizerView extends TokenizerView implements IRandomAccessTokenizerView {
   declare protected readonly source: IRandomAccessTokenizer;
 
-  constructor(source: IRandomAccessTokenizer, size: number) {
-    super(source, size);
-  }
-
   public supportsRandomAccess(): boolean {
     return true;
   }
 
   public setPosition(position: number): void {
-    this.assertAvailable();
     this.source.setPosition(this.translateRange(0, position));
   }
 

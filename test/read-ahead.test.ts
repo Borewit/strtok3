@@ -353,6 +353,31 @@ describe('ReadAheadTokenizer', () => {
       assert.strictEqual(aborts, 0);
     });
 
+    it('leaves the source alone when aborted right after close() has waited for a prefetch', async () => {
+      const source = fromBuffer(data);
+      const { signal } = new AbortController();
+      const tokenizer = new ReadAheadTokenizer(source, { abortSignal: signal });
+      tokenizer.prefetch(0, 64);
+
+      // close() detaches the signal when it starts, and again once the prefetch is done: abort directly after that
+      let detached = 0;
+      let aborted: Promise<void> | undefined;
+      const removeEventListener = signal.removeEventListener.bind(signal);
+      signal.removeEventListener = (...args: Parameters<AbortSignal['removeEventListener']>) => {
+        removeEventListener(...args);
+        if (++detached === 2) {
+          queueMicrotask(() => {
+            aborted = tokenizer.abort();
+          });
+        }
+      };
+      await tokenizer.close();
+
+      assert.isDefined(aborted, 'abort() must have been called during close()');
+      await aborted;
+      assert.strictEqual(await source.readToken(Token.UINT8), data[0], 'the source must remain usable');
+    });
+
     it('propagates abort() and the abort signal to the source', async () => {
       for (const useSignal of [false, true]) {
         const source = fromBuffer(data);

@@ -10,6 +10,14 @@ import type {
   ITokenizerOptions,
   OnClose
 } from './types.js';
+import { validateForward, validateLength } from './validate.js';
+
+function decodeToken<Value>(token: IGetToken<Value>, uint8Array: Uint8Array, bytesRead: number): Value {
+  if (bytesRead < token.len) {
+    throw new EndOfStreamError();
+  }
+  return token.get(uint8Array, 0);
+}
 
 /**
  * Core tokenizer
@@ -39,18 +47,14 @@ export abstract class AbstractTokenizer implements ITokenizer {
     throwIfAborted(options?.abortSignal);
     this.onClose = options?.onClose;
     if (options?.abortSignal) {
-      this.addAbortListener(options.abortSignal, () => {
+      this.abortSignal = options.abortSignal;
+      this.abortListener = () => {
         void this.abort().catch(() => {
           // Signal events cannot propagate cancellation errors; explicit abort/close calls still reject.
         });
-      });
+      };
+      this.abortSignal.addEventListener('abort', this.abortListener, { once: true });
     }
-  }
-
-  private addAbortListener(signal: AbortSignal, listener: () => void): void {
-    this.abortSignal = signal;
-    this.abortListener = listener;
-    signal.addEventListener('abort', listener, { once: true });
   }
 
   protected removeAbortListener(): void {
@@ -88,11 +92,7 @@ export abstract class AbstractTokenizer implements ITokenizer {
   public async readToken<Value>(token: IGetToken<Value>, position: number = this.position): Promise<Value> {
     this.validateTokenRead(token.len, position);
     const uint8Array = new Uint8Array(token.len);
-    const len = await this.readBuffer(uint8Array, { position });
-    if (len < token.len) {
-      throw new EndOfStreamError();
-    }
-    return token.get(uint8Array, 0);
+    return decodeToken(token, uint8Array, await this.readBuffer(uint8Array, { position }));
   }
 
   /**
@@ -105,11 +105,7 @@ export abstract class AbstractTokenizer implements ITokenizer {
     const peekPosition = position ?? this.position;
     this.validateTokenRead(token.len, peekPosition, true);
     const uint8Array = new Uint8Array(token.len);
-    const len = await this.peekBuffer(uint8Array, { position: peekPosition });
-    if (len < token.len) {
-      throw new EndOfStreamError();
-    }
-    return token.get(uint8Array, 0);
+    return decodeToken(token, uint8Array, await this.peekBuffer(uint8Array, { position: peekPosition }));
   }
 
   /**
@@ -118,11 +114,7 @@ export abstract class AbstractTokenizer implements ITokenizer {
    * @returns Promise with number
    */
   public async readNumber(token: IToken<number>): Promise<number> {
-    const len = await this.readBuffer(this.numBuffer, { length: token.len });
-    if (len < token.len) {
-      throw new EndOfStreamError();
-    }
-    return token.get(this.numBuffer, 0);
+    return decodeToken(token, this.numBuffer, await this.readBuffer(this.numBuffer, { length: token.len }));
   }
 
   /**
@@ -131,11 +123,7 @@ export abstract class AbstractTokenizer implements ITokenizer {
    * @returns Promise with number
    */
   public async peekNumber(token: IToken<number>): Promise<number> {
-    const len = await this.peekBuffer(this.numBuffer, { length: token.len });
-    if (len < token.len) {
-      throw new EndOfStreamError();
-    }
-    return token.get(this.numBuffer, 0);
+    return decodeToken(token, this.numBuffer, await this.peekBuffer(this.numBuffer, { length: token.len }));
   }
 
   /**
@@ -182,9 +170,7 @@ export abstract class AbstractTokenizer implements ITokenizer {
    * @throws RangeError if the value is negative or not a safe integer
    */
   protected validateLength(value: number, name: string): void {
-    if (!Number.isSafeInteger(value) || value < 0) {
-      throw new RangeError(`${name} must be a non-negative safe integer`);
-    }
+    validateLength(value, name);
   }
 
   /**
@@ -214,11 +200,11 @@ export abstract class AbstractTokenizer implements ITokenizer {
     this.validateBufferSize(length);
     this.validateLength(position, 'position');
     this.validateLength(position + length, 'end position');
-    if (!this.supportsRandomAccess() && position < this.position) {
-      throw new Error('`options.position` must be equal or greater than `tokenizer.position`');
-    }
-    if (peek && !this.supportsRandomAccess()) {
-      this.validateBufferSize(length + position - this.position);
+    if (!this.supportsRandomAccess()) {
+      validateForward(position, this.position);
+      if (peek) {
+        this.validateBufferSize(length + position - this.position);
+      }
     }
     if (this.fileInfo.size !== undefined && length > this.fileInfo.size - position) {
       throw new EndOfStreamError();
@@ -242,8 +228,8 @@ export abstract class AbstractTokenizer implements ITokenizer {
     if (length > uint8Array.length) {
       throw new RangeError('length must not exceed the target buffer length');
     }
-    if (!this.supportsRandomAccess() && position < this.position) {
-      throw new Error('`options.position` must be equal or greater than `tokenizer.position`');
+    if (!this.supportsRandomAccess()) {
+      validateForward(position, this.position);
     }
     return { length, position, mayBeLess: options?.mayBeLess ?? false };
   }
