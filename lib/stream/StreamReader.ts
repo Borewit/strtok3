@@ -1,13 +1,12 @@
 import type { Readable } from 'node:stream';
 import type { OnClose } from '../types.js';
 import { AbstractStreamReader } from './AbstractStreamReader.js';
-import { Deferred } from './Deferred.js';
 import { AbortError } from './Errors.js';
 
 interface IReadRequest {
   buffer: Uint8Array;
-  mayBeLess: boolean;
-  deferred: Deferred<number>;
+  resolve: (bytesRead: number) => void;
+  reject: (reason: Error) => void;
   onReadable: () => void;
 }
 
@@ -38,7 +37,7 @@ export class StreamReader extends AbstractStreamReader {
     this.s.once('close', removePostEndErrorHandler);
     for (const request of this.pendingRequests) {
       this.removeRequest(request);
-      request.deferred.resolve(0);
+      request.resolve(0);
     }
   };
 
@@ -68,14 +67,9 @@ export class StreamReader extends AbstractStreamReader {
   /**
    * Read chunk from stream
    * @param buffer Target Uint8Array (or Buffer) to store data read from stream in
-   * @param mayBeLess - If true, may fill the buffer partially
    * @returns Number of bytes read
    */
-  protected async readFromStream(buffer: Uint8Array, mayBeLess: boolean): Promise<number> {
-    if (buffer.length === 0) {
-      return 0;
-    }
-
+  protected async readFromStream(buffer: Uint8Array): Promise<number> {
     const readBuffer = this.s.read(buffer.length);
 
     if (readBuffer) {
@@ -83,15 +77,11 @@ export class StreamReader extends AbstractStreamReader {
       return readBuffer.length;
     }
 
-    const request: IReadRequest = {
-      buffer,
-      mayBeLess,
-      deferred: new Deferred<number>(),
-      onReadable: () => this.readDeferred(request)
-    };
-    this.pendingRequests.add(request);
-    this.s.once('readable', request.onReadable);
-    return request.deferred.promise;
+    return new Promise<number>((resolve, reject) => {
+      const request: IReadRequest = { buffer, resolve, reject, onReadable: () => this.readDeferred(request) };
+      this.pendingRequests.add(request);
+      this.s.once('readable', request.onReadable);
+    });
   }
 
   /**
@@ -111,7 +101,7 @@ export class StreamReader extends AbstractStreamReader {
       if (readBuffer) {
         request.buffer.set(readBuffer);
         this.removeRequest(request);
-        request.deferred.resolve(readBuffer.length);
+        request.resolve(readBuffer.length);
       } else {
         this.s.once('readable', request.onReadable);
       }
@@ -137,7 +127,7 @@ export class StreamReader extends AbstractStreamReader {
     this.peekQueue = [];
     for (const request of this.pendingRequests) {
       this.removeRequest(request);
-      request.deferred.reject(err);
+      request.reject(err);
     }
   }
 

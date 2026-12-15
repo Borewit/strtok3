@@ -8,8 +8,9 @@ import type { IReadChunkOptions } from './types.js';
  * Separate from AbstractRandomAccessTokenizer, whose external implementations define their own abort behavior.
  */
 export abstract class AbortableRandomAccessTokenizer extends AbstractRandomAccessTokenizer {
-  private aborted = false;
-  private cleanedUp = false;
+  protected aborted = false;
+  /** Set once `closeOnce()` has waited for pending reads: a later `abort()` is part of the cleanup. */
+  protected cleanedUp = false;
 
   /** Call before each physical read, and before using its result. */
   protected assertNotAborted(): void {

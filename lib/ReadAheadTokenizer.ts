@@ -1,12 +1,13 @@
 import { AbortableRandomAccessTokenizer } from './AbortableRandomAccessTokenizer.js';
+import { followAbort } from './AbortSignal.js';
 import { isRandomAccessTokenizer } from './isRandomAccessTokenizer.js';
-import { EndOfStreamError } from './stream/index.js';
 import type {
   INormalizedReadChunkOptions,
   IRandomAccessFileInfo,
   IRandomAccessTokenizer,
   ITokenizerOptions
 } from './types.js';
+import { checkBytesRead } from './validate.js';
 
 const defaultWindowSize = 16 * 1024;
 const defaultMaxWindows = 4;
@@ -62,9 +63,6 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
   private readonly windows: IWindow[] = [];
   private readonly pending = new Set<IPendingRead>();
   private closing = false;
-  // Set once the pending prefetches are done: from then on the source is left alone
-  private released = false;
-  private sourceAborted = false;
   // The base class forgets its signal when close() starts
   private readonly signal?: AbortSignal;
 
@@ -97,7 +95,7 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
     this.validateLength(length, 'length');
     this.validateLength(position + length, 'end position');
     const count = Math.min(length, this.fileInfo.size - position);
-    if (count <= 0 || this.closing || this.sourceAborted) {
+    if (count <= 0 || this.closing || this.aborted) {
       return;
     }
     this.validateBufferSize(count);
@@ -119,7 +117,7 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
   }
 
   protected async readAt(target: Uint8Array, options: INormalizedReadChunkOptions): Promise<number> {
-    const { position, length, mayBeLess } = options;
+    const { position, length } = options;
     if (length === 0) {
       return 0;
     }
@@ -145,18 +143,14 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
       target.set(bytes.subarray(0, bytesRead));
     }
     this.assertNotAborted();
-    if (!mayBeLess && bytesRead < length) {
-      throw new EndOfStreamError();
-    }
-    return bytesRead;
+    return checkBytesRead(bytesRead, options);
   }
 
   /** Explicit cancellation propagates to the borrowed source and affects its other users. */
   public async abort(): Promise<void> {
     // Reach the source at once, also from an abort signal and while close() waits for a prefetch.
     // The cleanup of close() itself does not abort the source.
-    const sourceAborted = this.released ? undefined : this.source.abort();
-    this.sourceAborted ||= !this.released;
+    const sourceAborted = this.cleanedUp ? undefined : this.source.abort();
     await super.abort();
     await sourceAborted;
   }
@@ -164,24 +158,12 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
   /** Release the windows once the pending prefetches are done. Never close the borrowed source. */
   protected async closeOnce(): Promise<void> {
     this.closing = true;
-    // close() detached the abort signal, while a pending prefetch may settle only once its source is aborted
-    const onAbort = (): void => {
-      void this.abort().catch(() => {
-        // Signal events cannot propagate cancellation errors; an explicit abort() still rejects.
-      });
-    };
-    if (this.signal?.aborted && !this.sourceAborted) {
-      onAbort();
-    }
-    this.signal?.addEventListener('abort', onAbort, { once: true });
-    try {
-      // The caller may close the source from onClose: not under a read which is still in progress
-      await Promise.all([...this.pending].map(read => read.done));
-    } finally {
-      this.signal?.removeEventListener('abort', onAbort);
-    }
+    // The caller may close the source from onClose: not under a read which is still in progress
+    const unfollow = followAbort(this.signal, this.aborted, () => this.abort());
+    await Promise.allSettled([...this.pending].map(read => read.done));
+    // From here up to `cleanedUp` without interruption: a later abort() must leave the source alone
+    unfollow();
     this.windows.length = 0;
-    this.released = true;
     await super.closeOnce();
   }
 

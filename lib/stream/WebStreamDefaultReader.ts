@@ -1,6 +1,5 @@
 import type { OnClose } from '../types.js';
 import { AbstractStreamReader } from './AbstractStreamReader.js';
-import { EndOfStreamError } from './Errors.js';
 
 export class WebStreamDefaultReader extends AbstractStreamReader {
   private buffer: Uint8Array | null = null; // Internal buffer to store excess data
@@ -19,26 +18,16 @@ export class WebStreamDefaultReader extends AbstractStreamReader {
     const written = Math.min(chunk.length, target.length);
     target.set(chunk.subarray(0, written));
 
-    // Adjust the remainder of the buffer
-    if (written < chunk.length) {
-      this.buffer = chunk.subarray(written);
-    } else {
-      this.buffer = null;
-    }
+    this.buffer = written < chunk.length ? chunk.subarray(written) : null;
     return written;
   }
 
   /**
    * Read from stream
    * @param buffer - Target Uint8Array (or Buffer) to store data read from stream in
-   * @param mayBeLess - If true, may fill the buffer partially
    * @protected Bytes read
    */
-  protected async readFromStream(buffer: Uint8Array, mayBeLess: boolean): Promise<number> {
-    if (buffer.length === 0) {
-      return 0;
-    }
-
+  protected async readFromStream(buffer: Uint8Array): Promise<number> {
     let totalBytesRead = 0;
 
     // Serve from the internal buffer first
@@ -58,10 +47,6 @@ export class WebStreamDefaultReader extends AbstractStreamReader {
       if (result.value) {
         totalBytesRead += this.writeChunk(buffer.subarray(totalBytesRead), result.value);
       }
-    }
-
-    if (!mayBeLess && totalBytesRead === 0 && this.endOfStream) {
-      throw new EndOfStreamError();
     }
 
     return totalBytesRead;

@@ -1,6 +1,7 @@
 import { AbstractTokenizer } from './AbstractTokenizer.js';
 import { EndOfStreamError, type IStreamReader } from './stream/index.js';
 import type { IFileInfo, IReadChunkOptions, ITokenizerOptions } from './types.js';
+import { checkBytesRead } from './validate.js';
 
 const ignoreChunkSize = 256000;
 
@@ -31,13 +32,6 @@ export class ReadStreamTokenizer extends AbstractTokenizer {
     const skipBytes = normOptions.position - this.position;
     if (skipBytes > 0) {
       await this.ignore(skipBytes);
-      return this.readBuffer(uint8Array, options);
-    }
-    if (skipBytes < 0) {
-      throw new Error('`options.position` must be equal or greater than `tokenizer.position`');
-    }
-    if (normOptions.length === 0) {
-      return 0;
     }
     let bytesRead = 0;
     // Account for partial input before reporting an exact-read failure.
@@ -50,10 +44,7 @@ export class ReadStreamTokenizer extends AbstractTokenizer {
         break;
       }
     }
-    if (!normOptions.mayBeLess && bytesRead < normOptions.length) {
-      throw new EndOfStreamError();
-    }
-    return bytesRead;
+    return checkBytesRead(bytesRead, normOptions);
   }
 
   /**
@@ -69,48 +60,31 @@ export class ReadStreamTokenizer extends AbstractTokenizer {
     }
     // A known-empty range needs neither lookahead allocation nor source I/O.
     if (this.fileInfo.size !== undefined && normOptions.position >= this.fileInfo.size) {
-      if (normOptions.mayBeLess) {
+      return checkBytesRead(0, normOptions);
+    }
+    const skipBytes = normOptions.position - this.position;
+    const lookaheadSize = normOptions.length + skipBytes;
+    this.validateBufferSize(lookaheadSize);
+    if (skipBytes > 0) {
+      const skipBuffer = new Uint8Array(lookaheadSize);
+      const bytesPeeked = await this.peekBuffer(skipBuffer, { mayBeLess: normOptions.mayBeLess });
+      uint8Array.set(skipBuffer.subarray(skipBytes, bytesPeeked));
+      return Math.max(0, bytesPeeked - skipBytes);
+    }
+
+    try {
+      // The reader retains this buffer. Keep it independent of caller-owned memory,
+      // including partial bytes retained when an exact peek encounters truncation.
+      const peekBuffer = new Uint8Array(normOptions.length);
+      const bytesRead = await this.streamReader.peek(peekBuffer, true);
+      uint8Array.set(peekBuffer.subarray(0, bytesRead));
+      return checkBytesRead(bytesRead, normOptions);
+    } catch (err) {
+      if (normOptions.mayBeLess && err instanceof EndOfStreamError) {
         return 0;
       }
-      throw new EndOfStreamError();
+      throw err;
     }
-    const lookaheadSize = normOptions.length + normOptions.position - this.position;
-    this.validateBufferSize(lookaheadSize);
-    let bytesRead = 0;
-
-    if (normOptions.position) {
-      const skipBytes = normOptions.position - this.position;
-      if (skipBytes > 0) {
-        const skipBuffer = new Uint8Array(normOptions.length + skipBytes);
-        bytesRead = await this.peekBuffer(skipBuffer, { mayBeLess: normOptions.mayBeLess });
-        const bytesPeeked = Math.max(0, bytesRead - skipBytes);
-        uint8Array.set(skipBuffer.subarray(skipBytes, skipBytes + bytesPeeked));
-        return bytesPeeked;
-      }
-      if (skipBytes < 0) {
-        throw new Error('Cannot peek from a negative offset in a stream');
-      }
-    }
-
-    if (normOptions.length > 0) {
-      try {
-        // The reader retains this buffer. Keep it independent of caller-owned memory,
-        // including partial bytes retained when an exact peek encounters truncation.
-        const peekBuffer = new Uint8Array(normOptions.length);
-        bytesRead = await this.streamReader.peek(peekBuffer, true);
-        uint8Array.set(peekBuffer.subarray(0, bytesRead));
-      } catch (err) {
-        if (options?.mayBeLess && err instanceof EndOfStreamError) {
-          return 0;
-        }
-        throw err;
-      }
-      if (!normOptions.mayBeLess && bytesRead < normOptions.length) {
-        throw new EndOfStreamError();
-      }
-    }
-
-    return bytesRead;
   }
 
   /**
@@ -130,11 +104,7 @@ export class ReadStreamTokenizer extends AbstractTokenizer {
     let totBytesRead = 0;
     while (totBytesRead < length) {
       const remaining = length - totBytesRead;
-      const bytesRead = await this.readBuffer(buf, { length: Math.min(bufSize, remaining) });
-      if (bytesRead < 0) {
-        return bytesRead;
-      }
-      totBytesRead += bytesRead;
+      totBytesRead += await this.readBuffer(buf, { length: Math.min(bufSize, remaining) });
     }
     return totBytesRead;
   }
