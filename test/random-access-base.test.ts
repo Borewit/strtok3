@@ -1,5 +1,5 @@
 import * as Token from 'token-types';
-import { assert, describe, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import {
   AbstractRandomAccessTokenizer,
   EndOfStreamError,
@@ -44,6 +44,50 @@ describe('AbstractRandomAccessTokenizer', () => {
   it('is the base of the buffer and blob tokenizers', () => {
     assert.isTrue(fromBuffer(data) instanceof AbstractRandomAccessTokenizer);
     assert.isTrue(fromBlob(new Blob([data])) instanceof AbstractRandomAccessTokenizer);
+  });
+
+  it('lets a subclass validate its own lengths', () => {
+    class RecordTokenizer extends ArrayTokenizer {
+      public skipRecords(count: number): void {
+        this.validateLength(count, 'record count');
+        this.setPosition(this.position + count * 4);
+      }
+    }
+    const tokenizer = new RecordTokenizer(data);
+    tokenizer.skipRecords(2);
+    assert.strictEqual(tokenizer.position, 8);
+    for (const count of [-1, 0.5, Number.NaN]) {
+      assert.throws(() => tokenizer.skipRecords(count), RangeError, 'record count must be a non-negative safe integer');
+    }
+    assert.strictEqual(tokenizer.position, 8);
+  });
+
+  it('applies the length validation of a subclass to every operation', async () => {
+    const limit = 8;
+    class LimitedTokenizer extends ArrayTokenizer {
+      protected override validateLength(value: number, name: string): void {
+        super.validateLength(value, name);
+        if (value > limit) {
+          throw new RangeError(`${name} exceeds the limit`);
+        }
+      }
+    }
+    const tokenizer = new LimitedTokenizer(data);
+    const beyond = { position: limit };
+    const operations: (() => unknown)[] = [
+      () => tokenizer.setPosition(limit + 1),
+      () => tokenizer.ignore(limit + 1),
+      () => tokenizer.readBuffer(new Uint8Array(1), beyond),
+      () => tokenizer.peekBuffer(new Uint8Array(1), beyond),
+      () => tokenizer.readToken(Token.UINT8, limit),
+      () => tokenizer.peekToken(Token.UINT8, limit)
+    ];
+    for (const operation of operations) {
+      await expect((async () => operation())()).rejects.toThrow('exceeds the limit');
+    }
+    assert.strictEqual(tokenizer.position, 0);
+    assert.isEmpty(tokenizer.calls, 'the source must not be read');
+    assert.strictEqual(await tokenizer.readToken(Token.UINT8, limit - 1), data[limit - 1]);
   });
 
   it('provides the cursor, peeks and tokens from the positional read', async () => {
