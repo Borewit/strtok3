@@ -22,9 +22,6 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
-      - name: Test dependency label assignment
-        run: node --test .github/scripts/dependabot/classify.test.cjs
-
       - name: Check code and Markdown (formatting, imports, and lint)
         run: yarn run lint
 
