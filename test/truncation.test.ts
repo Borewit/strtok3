@@ -296,3 +296,33 @@ describe('Buffer peeks past underlying EOF', () => {
     assert.strictEqual(await source.readNumber(UINT8), 1);
   });
 });
+
+describe('End of stream reported by the reader', () => {
+  it('accepts a custom reader which rejects a peek at EOF', async () => {
+    const eof = async (): Promise<number> => {
+      throw new EndOfStreamError();
+    };
+    const tokenizer = new ReadStreamTokenizer({
+      peek: eof,
+      read: eof,
+      abort: () => Promise.resolve(),
+      close: () => Promise.resolve()
+    });
+    assert.strictEqual(await tokenizer.peekBuffer(new Uint8Array(2), { mayBeLess: true }), 0);
+    await expect(tokenizer.peekBuffer(new Uint8Array(2))).rejects.toThrow(EndOfStreamError);
+    assert.strictEqual(tokenizer.position, 0);
+  });
+
+  it('treats a BYOB read which returns no view, as after a cancel, as EOF', async () => {
+    // Stubbed: Bun 1.3 does not settle a BYOB read which is pending during a cancel
+    const reader = {
+      read: async () => ({ done: true, value: undefined }),
+      releaseLock: () => undefined
+    };
+    const stream = { getReader: () => reader } as unknown as ReadableStream<Uint8Array>;
+    const tokenizer = fromWebStream(stream);
+    assert.strictEqual(await tokenizer.readBuffer(new Uint8Array(2), { mayBeLess: true }), 0);
+    await expect(tokenizer.readNumber(UINT8)).rejects.toThrow(EndOfStreamError);
+    await tokenizer.close();
+  });
+});
