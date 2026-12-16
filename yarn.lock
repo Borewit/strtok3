@@ -351,13 +351,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tokenizer/token@npm:^0.3.0":
-  version: 0.3.0
-  resolution: "@tokenizer/token@npm:0.3.0"
-  checksum: 10c0/7ab9a822d4b5ff3f5bca7f7d14d46bdd8432528e028db4a52be7fbf90c7f495cc1af1324691dda2813c6af8dc4b8eb29de3107d4508165f9aa5b53e7d501f155
-  languageName: node
-  linkType: hard
-
 "@tokenizer/token@npm:^1.0.0":
   version: 1.0.0
   resolution: "@tokenizer/token@npm:1.0.0"
@@ -1277,7 +1270,7 @@ __metadata:
     "@vitest/coverage-v8": "npm:5.1.2"
     del-cli: "npm:^8.0.1"
     node-readable-to-web-readable-stream: "npm:^0.4.2"
-    token-types: "npm:^6.2.0"
+    token-types: "npm:^6.2.1"
     typescript: "npm:^7.0.2"
     uint8array-extras: "npm:^1.6.0"
     vite: "npm:^8.0.0"
@@ -1332,14 +1325,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"token-types@npm:^6.2.0":
-  version: 6.2.0
-  resolution: "token-types@npm:6.2.0"
+"token-types@npm:^6.2.1":
+  version: 6.2.1
+  resolution: "token-types@npm:6.2.1"
   dependencies:
     "@borewit/text-codec": "npm:^0.2.3"
-    "@tokenizer/token": "npm:^0.3.0"
+    "@tokenizer/token": "npm:^1.0.0"
     ieee754: "npm:^1.2.1"
-  checksum: 10c0/9aea20c6e59afc0cb527f6ad78aeff3bf34b8c604f4d33320269fe12e66edf84afed99cd9c3aba0221378f5a6ac7b54af825873d5dd4f492e10cf562f2d96e86
+  checksum: 10c0/a23c68c4553e9122a8efb93e2755155df57e68acf6b4d78e7bad1d367220df5f3a50e7eb1cb601f3b8f844cb451a1ee15332309727e888d61f22c9da8cabcc99
   languageName: node
   linkType: hard
 
