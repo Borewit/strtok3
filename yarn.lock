@@ -358,6 +358,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@tokenizer/token@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "@tokenizer/token@npm:1.0.0"
+  checksum: 10c0/7a2bc5b0c121b161e0f20383b99b09b60b643c994409c246e7958b8c9b2014efb920743193445e5c6835630717458d8d78cb4a2a6415fff267d863b156ac5186
+  languageName: node
+  linkType: hard
+
 "@types/chai@npm:^5.2.2":
   version: 5.2.3
   resolution: "@types/chai@npm:5.2.3"
@@ -1265,7 +1272,7 @@ __metadata:
   resolution: "strtok3@workspace:."
   dependencies:
     "@biomejs/biome": "npm:2.6.10"
-    "@tokenizer/token": "npm:^0.3.0"
+    "@tokenizer/token": "npm:^1.0.0"
     "@types/node": "npm:^26.6.5"
     "@vitest/coverage-v8": "npm:5.1.2"
     del-cli: "npm:^8.0.1"
