@@ -360,21 +360,23 @@ try {
 new ReadAheadTokenizer(source: IRandomAccessTokenizer, options?: IReadAheadOptions)
 ```
 
-| Option        | Type                  | Description                                                                                                          |
-| ------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| windowSize    | `number`              | Bytes read from the source when a small read is not in a window. Defaults to 16 KiB, capped by `maxBufferSize`.      |
-| maxWindows    | `number`              | Number of windows kept, including prefetched ranges. The least recently used window is dropped first. Defaults to 4. |
-| maxBufferSize | `number`              | As in [`ITokenizerOptions`](#itokenizeroptions-interface); the wrapper does not inherit the limit of its source.     |
-| onClose       | `() => Promise<void>` | As in [`ITokenizerOptions`](#itokenizeroptions-interface), invoked by `close()` after pending prefetches are done.   |
-| abortSignal   | `AbortSignal`         | As in [`ITokenizerOptions`](#itokenizeroptions-interface); aborting also aborts the source.                          |
+| Option        | Type                  | Description                                                                                                              |
+| ------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| windowSize    | `number`              | Bytes read from the source when a small read is not in a window. Defaults to 16 KiB, capped by `maxBufferSize`.          |
+| maxWindowSize | `number`              | Upper bound of the window size while reading sequentially, see below. Defaults to `windowSize`: the windows do not grow. |
+| maxWindows    | `number`              | Number of windows kept, including prefetched ranges. The least recently used window is dropped first. Defaults to 4.     |
+| maxBufferSize | `number`              | As in [`ITokenizerOptions`](#itokenizeroptions-interface); the wrapper does not inherit the limit of its source.         |
+| onClose       | `() => Promise<void>` | As in [`ITokenizerOptions`](#itokenizeroptions-interface), invoked by `close()` after pending prefetches are done.       |
+| abortSignal   | `AbortSignal`         | As in [`ITokenizerOptions`](#itokenizeroptions-interface); aborting also aborts the source.                              |
 
 It is a random-access tokenizer itself, with the `fileInfo` of its source and these differences:
 
 - **Cursor:** it has its own `position` and reads the source by position only; the cursor of the source does not move. To continue on the source where the read-ahead tokenizer stopped, call `source.setPosition(tokenizer.position)` first.
-- **Large reads:** a read or peek of `windowSize` bytes or more, or beyond the advertised size, goes straight from the source into the target and is not kept.
+- **Large reads:** a read or peek of the current window size or more, or beyond the advertised size, goes straight from the source into the target and is not kept.
 - **Ownership:** the source is borrowed, as with a [tokenizer view](#createtokenizerview-function). `close()` waits for pending prefetches, releases the windows and invokes `onClose`; it never closes or aborts the source. Close the read-ahead tokenizer before its source. Explicit `abort()`, or the abort signal, propagates to the source and affects its other users.
 - **Snapshot:** bytes in a window are not read again, so a later change of the source may not be seen.
-- **Memory:** at most `maxWindows` windows are kept, each of `windowSize` bytes or the length of a prefetched range.
+- **Growing windows:** with `maxWindowSize`, each window which continues where data was read before is twice as large as the previous one, up to that size. A read elsewhere starts with `windowSize` again. This saves reads of a source with a high latency, such as range requests.
+- **Memory:** at most `maxWindows` windows are kept, each of at most `maxWindowSize` bytes or the length of a prefetched range.
 
 To close both with one call, close the source from `onClose`:
 
