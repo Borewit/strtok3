@@ -65,7 +65,7 @@
     "del-cli": "^8.0.1",
     "node-readable-to-web-readable-stream": "^0.4.2",
     "token-types": "^6.2.1",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "uint8array-extras": "^1.6.0",
     "vite": "^8.0.0",
     "vitest": "5.1.2"
