@@ -124,6 +124,132 @@ describe('ReadAheadTokenizer', () => {
     await tokenizer.close();
   });
 
+  describe('growing windows', () => {
+    async function readSequentially(tokenizer: ReadAheadTokenizer, length: number, end: number): Promise<void> {
+      const buffer = new Uint8Array(length);
+      while (tokenizer.position < end) {
+        const position = tokenizer.position;
+        await tokenizer.readBuffer(buffer);
+        assert.deepEqual(buffer, data.subarray(position, position + length));
+      }
+    }
+
+    it('keeps the window size by default', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 256 });
+      await readSequentially(tokenizer, 4, 1024);
+      assert.deepEqual(
+        calls.map(([, length]) => length),
+        [256, 256, 256, 256]
+      );
+      await tokenizer.close();
+    });
+
+    it('doubles the window while reading sequentially, up to maxWindowSize', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 32, maxWindowSize: 256, maxWindows: 1 });
+      await readSequentially(tokenizer, 4, 1024);
+      assert.deepEqual(calls, [
+        [0, 32],
+        [32, 64],
+        [96, 128],
+        [224, 256],
+        [480, 256],
+        [736, 256],
+        [992, 32]
+      ]);
+      await tokenizer.close();
+    });
+
+    it('grows when reads run across the end of a window', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 32, maxWindowSize: 128 });
+      await readSequentially(tokenizer, 5, 200);
+      assert.deepEqual(calls, [
+        [0, 32],
+        [30, 64],
+        [90, 128]
+      ]);
+      await tokenizer.close();
+    });
+
+    it('starts with windowSize again after a read elsewhere, and grows on when returning', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 32, maxWindowSize: 256 });
+      await readSequentially(tokenizer, 4, 96);
+      await tokenizer.peekBuffer(new Uint8Array(4), { position: 900 });
+      await readSequentially(tokenizer, 4, 100);
+      assert.deepEqual(calls, [
+        [0, 32],
+        [32, 64],
+        [900, 32],
+        [96, 128]
+      ]);
+      await tokenizer.close();
+    });
+
+    it('grows until it reads ahead of sequential reads larger than windowSize', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 16, maxWindowSize: 256 });
+      await readSequentially(tokenizer, 64, 640);
+      assert.deepEqual(calls, [
+        [0, 64],
+        [64, 64],
+        [128, 64],
+        [192, 128],
+        [320, 256],
+        [576, 256]
+      ]);
+      await tokenizer.close();
+    });
+
+    it('does not grow from the length of a large read or a prefetched range', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 16, maxWindowSize: 512 });
+      await tokenizer.readBuffer(new Uint8Array(300));
+      await tokenizer.readBuffer(new Uint8Array(4));
+      tokenizer.prefetch(500, 200);
+      await tokenizer.readBuffer(new Uint8Array(4), { position: 500 });
+      await tokenizer.readBuffer(new Uint8Array(4), { position: 700 });
+      assert.deepEqual(calls, [
+        [0, 300],
+        [300, 32],
+        [500, 200],
+        [700, 32]
+      ]);
+      await tokenizer.close();
+    });
+
+    it('limits the growth to maxBufferSize', async () => {
+      const source = fromBuffer(data);
+      const calls = spyOnPeeks(source);
+      const tokenizer = new ReadAheadTokenizer(source, { windowSize: 32, maxWindowSize: 256, maxBufferSize: 48 });
+      await readSequentially(tokenizer, 4, 128);
+      assert.deepEqual(calls, [
+        [0, 32],
+        [32, 48],
+        [80, 48]
+      ]);
+      await tokenizer.close();
+    });
+
+    it('rejects an invalid maxWindowSize', () => {
+      const source = fromBuffer(data);
+      for (const maxWindowSize of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        assert.throws(() => new ReadAheadTokenizer(source, { maxWindowSize }), RangeError, 'maxWindowSize');
+      }
+      for (const options of [{ windowSize: 64, maxWindowSize: 32 }, { maxWindowSize: 1024 }]) {
+        assert.throws(() => new ReadAheadTokenizer(source, options), RangeError, 'must not be less than windowSize');
+      }
+    });
+  });
+
   describe('prefetch()', () => {
     it('reads ranges in parallel, before the parser asks for them', async () => {
       const source = fromBuffer(data);

@@ -15,9 +15,17 @@ const defaultMaxWindows = 4;
 export interface IReadAheadOptions extends Omit<ITokenizerOptions, 'fileInfo'> {
   /**
    * Bytes read from the source when a small read is not in a window. Defaults to 16 KiB, capped by `maxBufferSize`.
-   * A read of this size or larger goes straight to the source.
+   * A read of at least the current window size, which can grow up to `maxWindowSize`, goes straight to the source.
    */
   windowSize?: number;
+
+  /**
+   * Upper bound of the window size while reading sequentially, capped by `maxBufferSize`.
+   * Each window which continues where data was read before is twice as large, up to this size;
+   * a read elsewhere starts with `windowSize` again. Useful for a source with a high latency.
+   * Defaults to `windowSize`: the windows do not grow.
+   */
+  maxWindowSize?: number;
 
   /**
    * Number of windows kept, including prefetched ranges; the least recently used is dropped first. Defaults to 4.
@@ -28,6 +36,8 @@ export interface IReadAheadOptions extends Omit<ITokenizerOptions, 'fileInfo'> {
 interface IWindow {
   position: number;
   bytes: Uint8Array;
+  /** Window size a sequential read grows from; not the length of the bytes, as these may be prefetched or end at EOF */
+  size: number;
 }
 
 interface IPendingRead {
@@ -40,11 +50,14 @@ function validateOptions(source: IRandomAccessTokenizer, options?: IReadAheadOpt
   if (!isRandomAccessTokenizer(source)) {
     throw new TypeError('Read-ahead requires a random-access tokenizer');
   }
-  for (const name of ['windowSize', 'maxWindows'] as const) {
+  for (const name of ['windowSize', 'maxWindowSize', 'maxWindows'] as const) {
     const value = options?.[name];
     if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
       throw new RangeError(`${name} must be a positive safe integer`);
     }
+  }
+  if (options?.maxWindowSize !== undefined && options.maxWindowSize < (options.windowSize ?? defaultWindowSize)) {
+    throw new RangeError('maxWindowSize must not be less than windowSize');
   }
   return options;
 }
@@ -58,9 +71,12 @@ function validateOptions(source: IRandomAccessTokenizer, options?: IReadAheadOpt
 export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
   public readonly fileInfo: IRandomAccessFileInfo;
   private readonly windowSize: number;
+  private readonly maxWindowSize: number;
   private readonly maxWindows: number;
   // Least recently used first
   private readonly windows: IWindow[] = [];
+  // End of the last read which went straight to the source, and the window size to grow from when reading on from there
+  private directRead?: { end: number; size: number };
   private readonly pending = new Set<IPendingRead>();
   private closing = false;
   // The base class forgets its signal when close() starts
@@ -80,6 +96,7 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
     this.fileInfo = source.fileInfo;
     this.signal = options?.abortSignal;
     this.windowSize = Math.min(options?.windowSize ?? defaultWindowSize, this.maxBufferSize);
+    this.maxWindowSize = Math.min(options?.maxWindowSize ?? this.windowSize, this.maxBufferSize);
     this.maxWindows = options?.maxWindows ?? defaultMaxWindows;
   }
 
@@ -107,7 +124,7 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
     read.done = this.source
       .peekBuffer(bytes, { position, mayBeLess: true })
       .then(
-        bytesRead => this.addWindow(position, bytes.subarray(0, bytesRead)),
+        bytesRead => this.addWindow(position, bytes.subarray(0, bytesRead), this.windowSize),
         () => {
           // Nothing waits for this read itself: a read of the same bytes reports the failure.
         }
@@ -131,14 +148,16 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
     }
 
     const available = this.fileInfo.size - position;
+    const windowSize = this.getWindowSize(position);
     let bytesRead: number;
-    if (length >= this.windowSize || length > available) {
+    if (length >= windowSize || length > available) {
       // Large reads go straight into the target. The source establishes the physical EOF.
       bytesRead = await this.source.peekBuffer(target, { length, position, mayBeLess: true });
+      this.directRead = { end: position + bytesRead, size: windowSize };
     } else {
-      const bytes = new Uint8Array(Math.min(this.windowSize, available));
+      const bytes = new Uint8Array(Math.min(windowSize, available));
       const count = await this.source.peekBuffer(bytes, { position, mayBeLess: true });
-      this.addWindow(position, bytes.subarray(0, count));
+      this.addWindow(position, bytes.subarray(0, count), windowSize);
       bytesRead = Math.min(count, length);
       target.set(bytes.subarray(0, bytesRead));
     }
@@ -179,6 +198,17 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
     return window;
   }
 
+  /**
+   * Get the size of the window to read at a position which is not in a window:
+   * twice the previous size if it continues, or runs across the end of, data read before
+   */
+  private getWindowSize(position: number): number {
+    const previous =
+      this.windows.find(window => position > window.position && position <= window.position + window.bytes.length) ??
+      (this.directRead?.end === position ? this.directRead : undefined);
+    return previous ? Math.min(2 * previous.size, this.maxWindowSize) : this.windowSize;
+  }
+
   private findPending(position: number, length: number): IPendingRead | undefined {
     for (const read of this.pending) {
       if (position >= read.position && position + length <= read.position + read.length) {
@@ -188,13 +218,13 @@ export class ReadAheadTokenizer extends AbortableRandomAccessTokenizer {
     return undefined;
   }
 
-  private addWindow(position: number, bytes: Uint8Array): void {
+  private addWindow(position: number, bytes: Uint8Array, size: number): void {
     if (bytes.length === 0 || this.closing) {
       return;
     }
     if (this.windows.length >= this.maxWindows) {
       this.windows.shift();
     }
-    this.windows.push({ position, bytes });
+    this.windows.push({ position, bytes, size });
   }
 }
