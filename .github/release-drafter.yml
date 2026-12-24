@@ -1,5 +1,5 @@
-# Release Drafter v7.10.0 configuration
-# Ref: https://github.com/release-drafter/release-drafter/tree/v7.10.0#configuration-options
+# Release Drafter v8.0.0 configuration
+# Ref: https://github.com/release-drafter/release-drafter/tree/v8.0.0#configuration-options
 
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
@@ -50,7 +50,7 @@ categories:
   # Unlabeled changes still receive a patch version.
   - type: version-resolver
     semver-increment: patch
-change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
+change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&'
 template: |
   ## Changes
